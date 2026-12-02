@@ -107,9 +107,9 @@ function assertSafeCssText(rawText, label, { forbidBraces = true, forbidCommentC
   if (/@\s*import\b/i.test(normalized)) {
     throw new Error(`unsafe_css: ${label} zawiera niedozwoloną regułę "@import"`);
   }
-  const urlMatches = normalized.matchAll(/url\s*\(\s*(['"]?)([^)'"]*)\1\s*\)/gi);
+  const urlMatches = normalized.matchAll(/url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s'"]*))\s*\)/gi);
   for (const match of urlMatches) {
-    const target = String(match[2] || '').trim();
+    const target = String(match[1] ?? match[2] ?? match[3] ?? '').trim();
     if (/^(?:https?:|\/\/|ftp:|data:|javascript:|file:)/i.test(target) || /:\/\/|\/\//.test(target)) {
       throw new Error(`unsafe_css: ${label} zawiera niedozwolony zewnętrzny adres url(...)`);
     }
@@ -372,6 +372,7 @@ async function main() {
       continue;
     }
     assertSafeCssRule(rule, target.selector);
+    if (target.source) assertSafeCssText(target.source, 'source', { forbidBraces: true, forbidCommentClose: true });
     const state = rule.state ? `:${rule.state}` : '';
     const pseudo = rule.pseudo || '';
     const prefix = rule.prefix || '';

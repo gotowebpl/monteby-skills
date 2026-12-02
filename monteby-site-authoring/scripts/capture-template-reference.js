@@ -10,7 +10,7 @@ const { buildContentLedger, captureSemanticContent, mergeDirectTextEntries } = r
 
 const PLAYWRIGHT_PACKAGE_ALLOWLIST = new Set(['playwright', '@playwright/test']);
 const PLAYWRIGHT_PACKAGE_PATTERN = /^(@playwright\/test|playwright)(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)?$/;
-const SENSITIVE_ENV_KEY_PATTERN = /(?:^MONTEBY_AUTH_HEADER$|TOKEN|SECRET|PASSWORD|KEY)/i;
+const SENSITIVE_ENV_KEY_PATTERN = /(?:^MONTEBY_AUTH_HEADER$|AUTH|TOKEN|SECRET|PASSWORD|KEY|CREDENTIAL|COOKIE)/i;
 
 function validatePlaywrightPackage(value) {
   const raw = String(value || '').trim();
