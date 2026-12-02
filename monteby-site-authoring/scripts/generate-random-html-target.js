@@ -6,7 +6,13 @@ const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { runBoundedProcess } = require('./bounded-child-process');
-const { captureViewportTimeoutMs, resolveNpxInvocation } = require('./capture-template-reference');
+const {
+  captureViewportTimeoutMs,
+  resolveNpxInvocation,
+  sanitizeBrowserChildEnv,
+  stripUrlCredentials,
+  validatePlaywrightPackage,
+} = require('./capture-template-reference');
 
 const DEFAULT_VIEWPORTS = [
   { label: 'desktop', width: 1440, height: 1200 },
@@ -259,7 +265,7 @@ function parseArgs(argv) {
     } else if (arg === '--channel') {
       options.channel = requiredValue(argv, index += 1, arg);
     } else if (arg === '--playwright-package') {
-      options.playwrightPackage = requiredValue(argv, index += 1, arg);
+      options.playwrightPackage = validatePlaywrightPackage(requiredValue(argv, index += 1, arg));
     } else if (arg === '--viewport-timeout-ms') {
       const timeoutMs = Number(requiredValue(argv, index += 1, arg));
       if (!Number.isInteger(timeoutMs) || timeoutMs <= 0) {
@@ -5193,12 +5199,13 @@ async function captureTargetScreenshotViewport(options, targetUrl, viewport, fil
   fs.writeFileSync(scriptFile, targetScreenshotCaptureScript());
 
   try {
+    const safePackage = validatePlaywrightPackage(options.playwrightPackage);
     const npx = resolveNpxInvocation();
-    const result = await runBoundedProcess(npx.command, [...npx.args, '--yes', '-p', options.playwrightPackage, 'node', scriptFile], {
+    const result = await runBoundedProcess(npx.command, [...npx.args, '--yes', '-p', safePackage, 'node', scriptFile], {
       timeoutMs,
       env: {
-        ...process.env,
-        MONTEBY_TARGET_SCREENSHOT_URL: targetUrl,
+        ...sanitizeBrowserChildEnv(process.env),
+        MONTEBY_TARGET_SCREENSHOT_URL: stripUrlCredentials(targetUrl),
         MONTEBY_TARGET_SCREENSHOT_OUT: outputPath,
         MONTEBY_TARGET_SCREENSHOT_WIDTH: String(viewport.width),
         MONTEBY_TARGET_SCREENSHOT_HEIGHT: String(viewport.height),

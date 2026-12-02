@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.6.4 - 2026-12-02
+
+- Harden CLI scripts (`SEC-05`): validate `https:` / explicit local dev URL
+  schemes, enforce `redirect: 'error'` and 30s timeouts in `layout-kit.mjs` and
+  `emit-child-theme-css.mjs`, avoid double-Base64-encoding pre-prefixed
+  `Basic`/`Bearer` auth headers, restrict `--playwright-package` to the strict
+  `playwright` / `@playwright/test` allowlist, strip sensitive env vars and URL
+  userinfo credentials before spawning browser children, block cross-directory
+  `file://` subresources on `--html-file`, and reject CSS injection payloads
+  (`*/`, `{`, `}`, `@import` including hex escapes/comments, external `url(...)`,
+  and `</style>`) in emitted child-theme CSS.
+- Update `wordpress-layout-client.js` (`AI-01`, `AI-02`) to accept Builder 1.6.0
+  `documents-list` scope metadata (`totalScope`, `permissionFilteringApplied`)
+  with backward compatibility, serialize nested/array/`null`/hyphenated
+  read-only ability inputs losslessly via `?input[inputJson]=...`, keep JSON
+  `POST` bodies for non-destructive write abilities, and cover the expanded
+  `monteby/*` abilities.
+- Align CSS audit, residual emitter, preview renderer, and spec compiler with
+  real Builder 1.6.0 contract props and PHP render parity (`AI-06`): replace
+  hallucinated prop names with `hoverBg`, `hoverShadow`, `hoverScaleX`,
+  `hoverScaleY`, `activeBg`, `imageBrightness`, `imageContrast`,
+  `imageSaturate`, `imageGrayscale`, and `boxShadowLayers`; fix preview parity
+  for `Container` `tag: 'a'` + `href`/`target`/`rel`, `backgroundModelVersion: 2`
+  + flat `color1..5`/`color1Stop..5Stop`, `AccordionItem`, `FormBlock` active
+  step + `letter-spacing` omission, and `"five"` grid columns; map multi-stop /
+  radial backgrounds to `backgroundModelVersion: 2` or record explicit residuals
+  in `spec-to-layout.mjs`.
+- Update `SKILL.md` and authoring references for `expectedPageSettingsSha256`,
+  consistent public `seo` support on `PUT /layout`, `product` and
+  `software_application` schema roles, `templateCandidates` in `/preview`,
+  Wave 8A/8B media delivery, Wave 8D accessibility props, `"five"` grid token,
+  and expanded WP 6.9+ `monteby/*` abilities.
+
 ## 0.6.3 - 2026-11-10
 
 - Use native global-header template settings for sticky, show-on-scroll-up and

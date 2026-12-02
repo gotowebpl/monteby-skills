@@ -82,7 +82,9 @@ that preserves measured ownership and normal flow.
 | Nested article/aside or content/media group | Responsive child `Container` tree owned by the same outer band |
 | Two equal tracks | Contract-listed two-column grid |
 | Two unequal tracks | `gridTemplateColumns: "two-proportional"` plus `gridFirstColumnPercent*` rounded with `Math.round` into the live integer range `10..90` |
-| Five equal tracks without a five-column token | Contract-backed flex children with 20% basis/grow and `minWidth: "0px"` |
+| Five equal tracks | `gridTemplateColumns: "five"` when published by the live contract; fall back to contract-backed flex children with 20% basis/grow and `minWidth: "0px"` only on older contracts without `"five"` |
+| Responsive media delivery (Wave 8A/8B) | Use host-scoped `attachmentId` and `sizesPreset` on `ImageBlock`, `VideoBlock.posterAttachmentId` for video posters, and responsive per-device logo attachments on `SiteBranding` when published by the live site contract |
+| Accessible icons and decorative media (Wave 8D) | Set explicit `iconRole` (`decorative` or `meaningful`) with `iconLabel` (<= 120 chars when meaningful), and `altRole` (`decorative` vs `informative`) when published by the live contract |
 | Narrow fixed marker beside fluid content | Flex row with a fixed-width, nonshrinking child |
 | One-edge rule | A contract-listed `Divider`, or explicit supported edge controls with other edges zeroed |
 | Semantic navigation | One contract-listed navigation widget populated only from its owned measured text/interactions |

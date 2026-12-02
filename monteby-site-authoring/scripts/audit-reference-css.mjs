@@ -79,7 +79,7 @@ const PROPERTY_TO_PROP = {
   'border-right-color': ['borderRightColor', 'inputBorderRightColor', 'inputBorderColor'],
   'border-bottom-color': ['borderBottomColor', 'inputBorderBottomColor', 'inputBorderColor'],
   'border-left-color': ['borderLeftColor', 'inputBorderLeftColor', 'inputBorderColor'],
-  'box-shadow': ['boxShadow'],
+  'box-shadow': ['boxShadow', 'boxShadowLayers'],
   'backdrop-filter': ['backdropBlur'],
   overflow: ['overflow', 'rootOverflow'],
   'object-fit': ['objectFit'],
@@ -92,7 +92,7 @@ const PROPERTY_TO_PROP = {
   'transition-property': ['transitionProperty'],
   'transition-timing-function': ['transitionTimingFunction'],
   'mix-blend-mode': ['mixBlendMode', 'overlayBlendMode'],
-  filter: ['mediaFilter', 'imageFilter', 'filterBrightness', 'filterContrast', 'filterSaturate', 'filterGrayscale', 'filterBlur'],
+  filter: ['imageBrightness', 'imageContrast', 'imageSaturate', 'imageGrayscale'],
 };
 
 /** Deklaracje bez wpływu na odtworzenie wyglądu. */
@@ -251,16 +251,16 @@ function contractProps(contract) {
 
 const STATE_PROPERTY_TO_PROP = {
   hover: {
-    'background-color': ['hoverBackgroundColor', 'hoverBackground'],
-    background: ['hoverBackgroundColor', 'hoverBackground'],
+    'background-color': ['hoverBg'],
+    background: ['hoverBg'],
     color: ['hoverColor', 'hoverTextColor', 'hoverLinkColor'],
     'border-color': ['hoverBorderColor'],
-    'box-shadow': ['hoverBoxShadow'],
+    'box-shadow': ['hoverShadow'],
     opacity: ['hoverOpacity'],
   },
   active: {
-    'background-color': ['activeBackgroundColor', 'activeBackground'],
-    background: ['activeBackgroundColor', 'activeBackground'],
+    'background-color': ['activeBg'],
+    background: ['activeBg'],
     color: ['activeColor', 'activeTextColor'],
     'border-color': ['activeBorderColor'],
   },
@@ -299,14 +299,18 @@ function classify(rule, declaration, available, blocked) {
       }
     }
     const scale = property === 'transform' && /:hover\b/u.test(rule.selector)
-      ? /^scale\(\s*(\d+(?:\.\d+)?)\s*\)$/iu.exec(value)
+      ? /^scale(?:X|Y)?\(\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)$/iu.exec(value)
       : null;
-    if (scale && available.has('hoverScale') && !blocked.has('hoverScale')) {
-      return {
-        bucket: 'contract',
-        props: ['hoverScale'],
-        reason: 'hover scale ma typed prop w żywym kontrakcie',
-      };
+    if (scale) {
+      const scaleProps = ['hoverScaleX', 'hoverScaleY']
+        .filter((prop) => available.has(prop) && !blocked.has(prop));
+      if (scaleProps.length > 0) {
+        return {
+          bucket: 'contract',
+          props: scaleProps,
+          reason: 'hover scale ma typed prop w żywym kontrakcie',
+        };
+      }
     }
     const stateCandidates = STATE_PROPERTY_TO_PROP[stateName]?.[property] || [];
     const usableStateProps = stateCandidates.filter((prop) => available.has(prop) && !blocked.has(prop));

@@ -68,7 +68,7 @@ test('generator can capture target screenshots into the manifest', () => {
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -126,7 +126,7 @@ setInterval(() => {}, 1000);
     '--viewport-timeout-ms',
     '500',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     timeout: 6000,
@@ -1055,7 +1055,7 @@ JSON
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -1170,7 +1170,7 @@ if (layoutOut) {
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -1337,7 +1337,7 @@ process.exit(result.status === null ? 1 : result.status);
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -1392,7 +1392,7 @@ if (screenshotOut) {
     '0',
     '--no-resource-throttle',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -1445,7 +1445,7 @@ setTimeout(() => {}, 10000);
     '--viewport-timeout-ms',
     '1000',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {
@@ -1529,7 +1529,7 @@ if (layoutOut) {
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
   ], {
     encoding: 'utf8',
     env: {

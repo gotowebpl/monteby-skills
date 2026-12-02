@@ -437,10 +437,10 @@ only when their primary reference explicitly calls for it.
   stylesheet from a plan plus the freshly saved page; never hand-write renderer
   classes.
 - `references/html-to-monteby.md` — measured evidence → composition lookup,
-  control-value rules, renderer traps (text margins, single-edge borders,
-  `ListBlock` string items, media sizing, gradients), and the 1.2.0 composition
-  routes (`backgroundLayers`, background video with mobile policy, media filter
-  tiers, rhythm presets, `layerPull`, `Heading.href`, FormBlock v2).
+  control-value rules, renderer traps, and 1.2.0–1.6.0 routes (`backgroundLayers`,
+  background video, media filters, rhythm presets, `layerPull`, FormBlock v2,
+  `"five"` grid, Wave 8A/8B `attachmentId`/`sizesPreset`/`posterAttachmentId`/
+  `SiteBranding` logos, Wave 8D `iconRole`/`iconLabel`/`altRole`).
 - `references/legacy-components-policy.md` — `legacyComponents` names validate
   without a schema; preserve them when editing existing pages, never author
   them in new trees.
@@ -457,9 +457,9 @@ only when their primary reference explicitly calls for it.
   When the live contract exposes `contentQualityAudit`, use its role-specific
   requirements and verify the fresh saved report; findings never authorize an
   automatic content fix.
-- `references/page-role-and-schema.md` — evidence-backed page roles, the full
-  SEO block, Yoast handover, `seoGraph` diagnostics and server-rendered graph
-  verification. Use it for every AI-authored SEO or schema-role change.
+- `references/page-role-and-schema.md` — evidence-backed page roles (`product`,
+  `software_application`), public `seo` on `PUT /layout` with `expectedPageSettingsSha256`,
+  Yoast handover, `seoGraph` diagnostics, and server-rendered graph proof.
 - `references/accessibility-audit-fixes.md` — read-only audit evidence and the
   approval-bound path from an advertised exact diff through operation preflight
   to one versioned partial save. Use it whenever `accessibilityAudit` carries a

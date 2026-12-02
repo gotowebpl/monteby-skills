@@ -20,6 +20,7 @@
 'use strict';
 
 import { readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 import { Kit } from './layout-kit.mjs';
 import designProfileModule from './resolved-design-profile.js';
 
@@ -98,34 +99,142 @@ const RESPONSIVE_GRID = {
   'two-proportional': { tablet: 'one', mobile: 'one' },
 };
 
+function parseGradientStopsToFlat(rawStops) {
+  if (!Array.isArray(rawStops) || rawStops.length < 2 || rawStops.length > 5) return null;
+  const out = {};
+  for (let i = 0; i < rawStops.length; i += 1) {
+    const token = String(rawStops[i] || '').trim();
+    const stopMatch = /\s+(-?(?:\d+(?:\.\d+)?|\.\d+)(?:%|px))$/i.exec(token);
+    const rawColor = stopMatch ? token.slice(0, stopMatch.index).trim() : token;
+    const normalizedColor = color(rawColor);
+    if (!normalizedColor) return null;
+    out[`color${i + 1}`] = normalizedColor;
+    if (stopMatch) {
+      out[`color${i + 1}Stop`] = stopMatch[1].toLowerCase();
+    }
+  }
+  return out;
+}
+
+function parseLinearGradientLayer(expr) {
+  const inner = expr.slice('linear-gradient('.length, -1);
+  const angleMatch = /^\s*(-?[\d.]+)deg\s*,/.exec(inner);
+  const rest = angleMatch ? inner.slice(angleMatch[0].length) : inner;
+  const stops = rest.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean);
+  const flat = parseGradientStopsToFlat(stops);
+  if (!flat) return null;
+  const rawAngle = angleMatch ? Math.round(parseFloat(angleMatch[1])) : 180;
+  const angle = ((rawAngle % 360) + 360) % 360;
+  return { type: 'linear', angle, ...flat };
+}
+
+function parseRadialGradientLayer(expr) {
+  const inner = expr.slice('radial-gradient('.length, -1);
+  const parts = inner.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  const first = parts[0];
+  const hasDescriptor = /\b(?:circle|ellipse|at|closest-side|farthest-corner)\b/i.test(first);
+  const descriptor = hasDescriptor ? first : '';
+  const stops = hasDescriptor ? parts.slice(1) : parts;
+  const flat = parseGradientStopsToFlat(stops);
+  if (!flat) return null;
+  const shape = /\bcircle\b/i.test(descriptor) ? 'circle' : 'ellipse';
+  const at = /\bat\s+([\d.]+(?:%|px)?)\s+([\d.]+(?:%|px)?)/i.exec(descriptor);
+  return {
+    type: 'radial',
+    shape,
+    positionX: at ? (/(?:%|px)$/i.test(at[1]) ? at[1] : `${at[1]}%`) : '50%',
+    positionY: at ? (/(?:%|px)$/i.test(at[2]) ? at[2] : `${at[2]}%`) : '50%',
+    ...flat,
+  };
+}
+
 /**
  * Policzony background-image → propsy tła.
- * Obsługuje: url(...), linear-gradient(2 stopnie), radial+linear (akcent).
+ * Obsługuje: url(...), linear-gradient(2 stopnie), radial+linear (akcent),
+ * oraz wielowarstwowe/wielostopniowe tła przez backgroundModelVersion: 2 + backgroundLayers.
  */
-function backgroundProps(style, report, path, mediaToReplace, targetProps = null) {
+export function backgroundProps(style, report, path, mediaToReplace, targetProps = null) {
   const out = {};
-  const supportsLayers = targetProps instanceof Set && targetProps.has('backgroundLayers');
+  const supportsV2Layers = targetProps instanceof Set
+    && targetProps.has('backgroundLayers')
+    && targetProps.has('backgroundModelVersion');
   if (style.background) out.background = color(style.background);
   const image = style.backgroundImage;
   if (!image) return out;
 
-  const layers = image.split(/\)\s*,\s*(?=(?:url|linear-gradient|radial-gradient))/).map((layer, i, all) => (i < all.length - 1 ? `${layer})` : layer));
+  const layers = image
+    .split(/\)\s*,\s*(?=(?:url|linear-gradient|radial-gradient))/)
+    .map((layer, i, all) => (i < all.length - 1 ? `${layer})` : layer));
 
   const urls = layers.filter((l) => l.startsWith('url'));
   const linears = layers.filter((l) => l.startsWith('linear-gradient'));
   const radials = layers.filter((l) => l.startsWith('radial-gradient'));
 
+  const tryBuildV2Layers = (gradientExprs) => {
+    if (!supportsV2Layers || gradientExprs.length === 0 || gradientExprs.length > 6) return null;
+    const parsed = [];
+    for (const expr of gradientExprs) {
+      const layer = expr.startsWith('linear-gradient')
+        ? parseLinearGradientLayer(expr)
+        : (expr.startsWith('radial-gradient') ? parseRadialGradientLayer(expr) : null);
+      if (!layer) return null;
+      parsed.push(layer);
+    }
+    return parsed;
+  };
+
   if (urls.length) {
     const src = /url\("?([^")]+)"?\)/.exec(urls[0])?.[1];
     if (src) {
+      mediaToReplace.push({ path, src, note: 'obraz tła z makiety — podmień na medium z biblioteki serwisu' });
+      const gradientExprs = layers.filter((l) => l.startsWith('linear-gradient') || l.startsWith('radial-gradient'));
+      const v2Layers = gradientExprs.length > 0 ? tryBuildV2Layers(gradientExprs) : null;
+      if (v2Layers && targetProps.has('backgroundMedia')) {
+        out.backgroundModelVersion = 2;
+        out.backgroundMedia = 'image';
+        out.backgroundImage = src;
+        out.backgroundLayers = v2Layers;
+        if (urls.length > 1) {
+          report.push({ path, issue: 'wiele obrazów tła — kontrakt niesie jeden obraz bazowy; nadmiar do arkusza', target: 'child-theme' });
+        }
+        return out;
+      }
       out.backgroundType = 'image';
       out.backgroundImage = src;
-      mediaToReplace.push({ path, src, note: 'obraz tła z makiety — podmień na medium z biblioteki serwisu' });
-      if ((urls.length > 1 || linears.length || radials.length) && !supportsLayers) {
-        report.push({ path, issue: 'wiele warstw tła z obrazem — kontrakt niesie jedną; nadmiar do arkusza', target: 'child-theme' });
+      if (urls.length > 1 || linears.length || radials.length) {
+        report.push({ path, issue: 'wiele warstw tła z obrazem — nie da się odwzorować w backgroundLayers v2; nadmiar do arkusza', target: 'child-theme' });
       }
       return out;
     }
+  }
+
+  const needsV2 = linears.length > 1
+    || radials.length > 1
+    || (radials.length === 1 && linears.length === 0)
+    || (linears.length === 1 && (() => {
+      const inner = linears[0].slice('linear-gradient('.length, -1);
+      const angleMatch = /^\s*(-?[\d.]+)deg\s*,/.exec(inner);
+      const rest = angleMatch ? inner.slice(angleMatch[0].length) : inner;
+      return rest.split(/,(?![^(]*\))/).map((s) => s.trim()).filter(Boolean).length > 2;
+    })());
+
+  if (needsV2) {
+    const gradientExprs = layers.filter((l) => l.startsWith('linear-gradient') || l.startsWith('radial-gradient'));
+    const v2Layers = tryBuildV2Layers(gradientExprs);
+    if (v2Layers) {
+      out.backgroundModelVersion = 2;
+      out.backgroundLayers = v2Layers;
+      return out;
+    }
+    report.push({
+      path,
+      issue: supportsV2Layers
+        ? 'wielowarstwowy lub wielostopniowy gradient przekracza ograniczenia backgroundLayers v2 (max 5 stopni / 6 warstw) — do arkusza'
+        : 'wielowarstwowy, wielostopniowy lub samodzielny gradient radialny — brak backgroundModelVersion/backgroundLayers w kontrakcie',
+      target: 'child-theme',
+    });
+    return out;
   }
 
   if (linears.length === 1) {
@@ -139,11 +248,9 @@ function backgroundProps(style, report, path, mediaToReplace, targetProps = null
       out.gradientAngle = angleMatch ? Math.round(parseFloat(angleMatch[1])) : 180;
       out.gradientColor1 = color(stops[0].replace(/\s+\d+%$/, ''));
       out.gradientColor2 = color(stops[1].replace(/\s+\d+%$/, ''));
-    } else if (!supportsLayers) {
+    } else {
       report.push({ path, issue: `gradient o ${stops.length} stopniach — kontrakt niesie dwa`, target: 'child-theme' });
     }
-  } else if (linears.length > 1 && !supportsLayers) {
-    report.push({ path, issue: 'wiele gradientów liniowych — kontrakt niesie jeden', target: 'child-theme' });
   }
 
   if (radials.length === 1 && out.backgroundType === 'gradient') {
@@ -161,8 +268,10 @@ function backgroundProps(style, report, path, mediaToReplace, targetProps = null
         out.backgroundAccentPositionX = at[1];
         out.backgroundAccentPositionY = at[2];
       }
+    } else {
+      report.push({ path, issue: 'nieprawidłowy gradient radialny — do arkusza', target: 'child-theme' });
     }
-  } else if (radials.length && !supportsLayers) {
+  } else if (radials.length) {
     report.push({ path, issue: 'gradient radialny bez bazy liniowej lub mnogi — poza kontraktem', target: 'child-theme' });
   }
 
@@ -746,4 +855,6 @@ async function main() {
   if (args.report) console.log(`Raport: ${args.report}`);
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main();
+}

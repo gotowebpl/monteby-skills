@@ -24,8 +24,11 @@ panelu innej wtyczki jako obejścia.
 
 ## 2. Zapisuj pełny, typowany blok
 
-Zmiana SEO idzie w tym samym wersjonowanym `PUT` co layout i korzysta z tego
-samego świeżego `expectedModifiedGmt`. Wyślij kompletny obiekt `seo` zgodny z
+Zmiana SEO idzie w tym samym wersjonowanym `PUT /wp-json/monteby/v1/pages/{id}/layout`
+co layout (z konsekwentną obsługą publicznego bloku `seo` po stronie `PUT /layout`)
+i korzysta z tego samego świeżego `expectedModifiedGmt` oraz wymaganego
+`expectedPageSettingsSha256` (pobranego z bieżącego odczytu `pageSettingsSha256`
+przy każdej zmianie `presentation` lub `seo`). Wyślij kompletny obiekt `seo` zgodny z
 live `required`; zacznij od bloku odczytanego z GET i zmień tylko pola objęte
 zadaniem. Nie rekonstruuj pominiętych pól z pamięci i nie zamieniaj `inherit`
 na wartość efektywną bez jawnej decyzji użytkownika.
@@ -46,6 +49,8 @@ Wybierz wyłącznie rolę opublikowaną w live `schemaProfile`:
 - `article` — artykuł redakcyjny;
 - `tech_article` — materiał techniczny, gdy treść rzeczywiście nim jest;
 - `service` — jedna opisana usługa;
+- `product` — konkretny produkt z potwierdzoną specyfikacją/ofertą na stronie;
+- `software_application` — konkretna aplikacja lub oprogramowanie opisane na stronie;
 - `faq` — pytania i odpowiedzi widoczne w tym samym layoucie;
 - `collection` — publiczna kolekcja/listing;
 - `profile` — publiczny profil jawnie wskazanej osoby;

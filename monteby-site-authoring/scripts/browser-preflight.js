@@ -5,7 +5,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { loadPlaywright, resolveNpxInvocation } = require('./capture-template-reference');
+const {
+  loadPlaywright,
+  resolveNpxInvocation,
+  sanitizeBrowserChildEnv,
+  validatePlaywrightPackage,
+} = require('./capture-template-reference');
 
 const REQUIRED_VIEWPORTS = [1440, 834, 390, 375];
 
@@ -48,16 +53,18 @@ const { chromium } = loadPlaywright();
   process.stdout.write(JSON.stringify({ ok: true, browser: 'chromium', browserClosed: true, viewports: rows }));
 })().catch((error) => { process.stderr.write(error.message); process.exitCode = 1; });\n`;
   try {
+    const safePackage = validatePlaywrightPackage(playwrightPackage);
     fs.writeFileSync(script, source, 'utf8');
     const npx = resolveNpxInvocation();
-    const result = spawnSync(npx.command, [...npx.args, '--yes', '-p', playwrightPackage, 'node', script], {
+    const result = spawnSync(npx.command, [...npx.args, '--yes', '-p', safePackage, 'node', script], {
       encoding: 'utf8',
       timeout: 180000,
+      env: sanitizeBrowserChildEnv(process.env),
     });
     if (result.status !== 0) {
       const message = String(result.stderr || result.error?.message || 'Playwright preflight failed').trim();
       const missingDependency = /Cannot find module|Executable doesn.t exist|Host system is missing dependencies|browserType.launch:.*not found/i.test(message);
-      throw new Error(`${missingDependency ? 'blocked_browser_dependencies' : 'blocked_browser_runtime'}: ${message}${missingDependency ? `\nInstall: npx --yes ${playwrightPackage} install --with-deps chromium` : ''}`);
+      throw new Error(`${missingDependency ? 'blocked_browser_dependencies' : 'blocked_browser_runtime'}: ${message}${missingDependency ? `\nInstall: npx --yes ${safePackage} install --with-deps chromium` : ''}`);
     }
     return JSON.parse(result.stdout);
   } finally {

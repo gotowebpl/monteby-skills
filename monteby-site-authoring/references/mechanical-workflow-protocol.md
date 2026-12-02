@@ -98,11 +98,26 @@ the live contract's `layoutPersistence.resources`; never remember it.
   the template; selection stays a separate `selectionResource` PUT.
 - On WordPress 6.9+ with `authoring.capabilities.abilities: true`, Builder
   registers the same operations as `monteby/*` abilities
-  (`authoring.abilities.names`). They are an alternative transport for the
-  identical contract, gates and preconditions. A Builder 1.6 contract that
-  explicitly publishes `abilities: false` reports `feature_unavailable` and
-  uses the legal `rest-only` fallback; a missing or malformed value remains
+  (`authoring.abilities.names`), including the expanded 1.6.0 set
+  (`monteby/get-contract-component`, `monteby/list-revisions`,
+  `monteby/create-pages`, `monteby/get-global-styles`,
+  `monteby/patch-global-styles`, `monteby/get-global-template`,
+  `monteby/save-global-template`, `monteby/get-site-branding`,
+  `monteby/save-site-branding`, `monteby/get-company-profile`, and
+  `monteby/save-company-profile`). They are an alternative transport for the
+  identical contract, gates and preconditions; read-only abilities with nested
+  objects, arrays, `null`, or hyphenated keys serialize losslessly via
+  `?input[inputJson]=<json>`, while non-destructive write abilities send a JSON
+  `POST` body. A Builder 1.6 contract that explicitly publishes `abilities: false`
+  reports `feature_unavailable` and uses the legal `rest-only` fallback; a missing or malformed value remains
   `blocked_contract_inconsistency`.
+- Combined `PUT /wp-json/monteby/v1/pages/{id}/layout` writes that include
+  `presentation` or the public `seo` block require `expectedPageSettingsSha256`
+  from the current layout read alongside `expectedModifiedGmt`.
+- `POST /wp-json/monteby/v1/preview` supports request-only `templateCandidates`
+  (`header` and/or `footer` layouts) when `document: true`,
+  `globalTemplates: true`, and site-wide design permission are present; it never
+  persists the candidate templates.
 - Before using server composition planning or revision restore, require the
   `compositionPlan` or `revisionRestore` gate respectively. These gates verify
   the resource descriptors published by the current live contract; an absent

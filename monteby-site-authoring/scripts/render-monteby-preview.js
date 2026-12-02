@@ -13,6 +13,7 @@ const GRID_COLUMNS = new Map([
   ['two', 'repeat(2,minmax(0,1fr))'],
   ['three', 'repeat(3,minmax(0,1fr))'],
   ['four', 'repeat(4,minmax(0,1fr))'],
+  ['five', 'repeat(5, minmax(0, 1fr))'],
   ['six', 'repeat(6,minmax(0,1fr))'],
   ['sidebar-left-280', '280px minmax(0,1fr)'],
   ['sidebar-left-320', '320px minmax(0,1fr)'],
@@ -522,15 +523,23 @@ function renderNode(nodeMap, nodeId) {
     return renderSection(nodeMap, nodeId, props);
   }
   if (type === 'Container') {
-    const explicitLink = safeUrlValue(props.linkUrl, BUTTON_URL_SCHEMES);
-    const tag = explicitLink ? 'a' : safeContainerTag(props.tag);
-    const href = tag === 'a' ? (explicitLink || safeUrlValue(props.href, BUTTON_URL_SCHEMES) || '#') : '';
-    const targetAttr = tag === 'a' && props.linkTarget === '_blank' ? ' target="_blank" rel="noopener noreferrer"' : '';
+    const tag = safeContainerTag(props.tag);
+    const href = tag === 'a' ? (safeUrlValue(props.href, BUTTON_URL_SCHEMES) || '#') : '';
+    const allowedTargets = new Set(['_blank', '_self', '_parent', '_top']);
+    const target = tag === 'a' && allowedTargets.has(props.target) ? props.target : '';
+    const rawRel = tag === 'a' && typeof props.rel === 'string' ? props.rel.trim() : '';
+    const relTokens = rawRel ? rawRel.split(/\s+/).filter((token) => /^[a-z0-9-]+$/i.test(token)) : [];
+    if (target === '_blank') {
+      if (!relTokens.some((token) => token.toLowerCase() === 'noopener')) relTokens.push('noopener');
+      if (!relTokens.some((token) => token.toLowerCase() === 'noreferrer')) relTokens.push('noreferrer');
+    }
+    const targetAttr = target ? ` target="${escapeAttr(target)}"` : '';
+    const relAttr = relTokens.length > 0 ? ` rel="${escapeAttr(relTokens.join(' '))}"` : '';
     return renderElement(
       tag,
       props,
       renderChildren(nodeMap, nodeId),
-      `${href ? ` href="${escapeAttr(href)}"` : ''}${targetAttr}${diagnosticAttrs}`,
+      `${href ? ` href="${escapeAttr(href)}"` : ''}${targetAttr}${relAttr}${diagnosticAttrs}`,
       true,
     );
   }
@@ -585,6 +594,9 @@ function renderNode(nodeMap, nodeId) {
   }
   if (type === 'Accordion' || type === 'AccordionBlock' || type === 'ToggleBlock') {
     return renderAccordion(nodeMap, nodeId, props, diagnosticAttrs);
+  }
+  if (type === 'AccordionItem') {
+    return renderChildren(nodeMap, nodeId);
   }
   if (type === 'AuthorBox') {
     return renderAuthorBox(nodeId, props, diagnosticAttrs);
@@ -1341,6 +1353,7 @@ function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
   const items = Array.isArray(props.items) ? props.items : [];
   const gap = cssValue(props.itemGap || props.gap) || '12px';
   const openFirst = props.openFirst !== false;
+  const counterMode = ['decimal', 'zero-padded'].includes(props.counterMode) ? props.counterMode : 'none';
   let bodyHtml = '';
   if (items.length > 0) {
     bodyHtml = items.map((item, index) => {
@@ -1350,7 +1363,27 @@ function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
       return `<details class="gotoweb-accordion__item"${openAttr} style="border:1px solid ${escapeAttr(cssColorValue(props.itemBorderColor) || '#e5e7eb')};border-radius:${escapeAttr(cssValue(props.itemBorderRadius) || '8px')};padding:12px 16px"><summary class="gotoweb-accordion__trigger" style="cursor:pointer;font-weight:600">${title}</summary><div class="gotoweb-accordion__panel" style="margin-top:8px">${content}</div></details>`;
     }).join('');
   } else {
-    bodyHtml = renderChildren(nodeMap, nodeId);
+    const childIds = Array.isArray(nodeMap[nodeId]?.nodes) ? nodeMap[nodeId].nodes : [];
+    const accordionItemIds = childIds.filter((childId) => {
+      const child = nodeMap[childId];
+      return child && child.hidden !== true && nodeType(child) === 'AccordionItem';
+    });
+    if (accordionItemIds.length > 0) {
+      bodyHtml = accordionItemIds.map((childId, index) => {
+        const itemProps = nodeMap[childId]?.props && typeof nodeMap[childId].props === 'object' ? nodeMap[childId].props : {};
+        const counterLabel = counterMode === 'decimal'
+          ? `${index + 1}. `
+          : (counterMode === 'zero-padded' ? `${String(index + 1).padStart(2, '0')}. ` : '');
+        const rawTitle = `${counterLabel}${safeTextValue(itemProps.labelPrefix, '')}${safeTextValue(itemProps.title || itemProps.question || itemProps.label, `Item ${index + 1}`)}${safeTextValue(itemProps.labelSuffix, '')}`;
+        const panelHtml = itemProps.contentMode === 'nodes'
+          ? renderChildren(nodeMap, childId)
+          : escapeHtml(safeTextValue(itemProps.content || itemProps.answer || itemProps.text, ''));
+        const openAttr = (itemProps.defaultOpen === true || (openFirst && index === 0)) ? ' open' : '';
+        return `<details class="gotoweb-accordion__item" data-monteby-node-id="${escapeAttr(childId)}"${openAttr} style="border:1px solid ${escapeAttr(cssColorValue(props.itemBorderColor) || '#e5e7eb')};border-radius:${escapeAttr(cssValue(props.itemBorderRadius) || '8px')};padding:12px 16px"><summary class="gotoweb-accordion__trigger" style="cursor:pointer;font-weight:600">${escapeHtml(rawTitle)}</summary><div class="gotoweb-accordion__panel" style="margin-top:8px">${panelHtml}</div></details>`;
+      }).join('');
+    } else {
+      bodyHtml = renderChildren(nodeMap, nodeId);
+    }
   }
   return renderElement(
     'div',
@@ -1364,8 +1397,10 @@ function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
 function renderFormBlock(props, diagnosticAttrs = '') {
   const columns = Number(props.formColumns) === 2 ? 2 : 1;
   const steps = Array.isArray(props.steps) ? props.steps.filter((step) => step && typeof step === 'object') : [];
+  const rawActiveStep = Number.isInteger(Number(props.activeStep)) ? Number(props.activeStep) : 0;
+  const activeStepIndex = steps.length > 0 ? Math.max(0, Math.min(steps.length - 1, rawActiveStep)) : 0;
   const stepsHtml = steps.length > 0
-    ? `<ol class="monteby-preview-form__steps" style="display:flex;flex-wrap:wrap;gap:12px;list-style:none;margin:0;padding:0;grid-column:${columns === 2 ? 'span 2' : 'auto'}">${steps.map((step, index) => `<li class="monteby-preview-form__step${index === 0 ? ' is-active' : ''}" data-step-index="${index}" style="font-size:13px;font-weight:${index === 0 ? '700' : '500'}">${escapeHtml(safeTextValue(step.title || step.label, `Step ${index + 1}`))}</li>`).join('')}</ol>`
+    ? `<ol class="monteby-preview-form__steps" style="display:flex;flex-wrap:wrap;gap:12px;list-style:none;margin:0;padding:0;grid-column:${columns === 2 ? 'span 2' : 'auto'}">${steps.map((step, index) => `<li class="monteby-preview-form__step${index === activeStepIndex ? ' is-active' : ''}" data-step-index="${index}" style="font-size:13px;font-weight:${index === activeStepIndex ? '700' : '500'}">${escapeHtml(safeTextValue(step.title || step.label, `Step ${index + 1}`))}</li>`).join('')}</ol>`
     : '';
   const rootStyles = [
     'display:grid',
@@ -1380,8 +1415,20 @@ function renderFormBlock(props, diagnosticAttrs = '') {
     styleDeclaration('border-color', cssColorValue(props.formBorderColor) || '#e5e7eb'),
     styleDeclaration('border-radius', formBorderRadius(props.formBorderRadius)),
   ].filter(Boolean).join(';');
-  const fields = Array.isArray(props.fields) ? props.fields : [];
-  const fieldsHtml = fields.map((field, index) => renderFormField(field, props, columns, index)).join('');
+  const allFields = Array.isArray(props.fields) ? props.fields : [];
+  const activeStep = steps.length >= 2 ? steps[activeStepIndex] : null;
+  const activeStepFieldIds = activeStep && Array.isArray(activeStep.fieldIds) && activeStep.fieldIds.length > 0
+    ? new Set(activeStep.fieldIds.map((id) => String(id || '').trim()).filter(Boolean))
+    : null;
+  const visibleFields = activeStepFieldIds
+    ? allFields.filter((field) => {
+      if (!field || typeof field !== 'object') return false;
+      if (field.type === 'hidden') return true;
+      const fieldKey = String(field.fieldId || field.name || '').trim();
+      return fieldKey !== '' && activeStepFieldIds.has(fieldKey);
+    })
+    : allFields;
+  const fieldsHtml = visibleFields.map((field, index) => renderFormField(field, props, columns, index)).join('');
   const icon = safeMaterialIcon(props.submitIcon);
   const buttonWidthCandidate = statsGridLength(props.buttonWidth, '');
   const buttonWidth = /^(?:0|\d+(?:\.\d+)?(?:px|rem|em|%))$/u.test(buttonWidthCandidate) ? buttonWidthCandidate : '';
@@ -1416,7 +1463,8 @@ function renderFormField(rawField, props, columns, index) {
   const column = columns === 2 && Number(field.columnSpan) === 2 ? 'span 2' : '';
   const safeLabelLineHeight = statsGridLength(props.labelLineHeight, '', 'px', true, 'line-height');
   const safeInputLineHeight = statsGridLength(props.inputLineHeight, '', 'px', true, 'line-height');
-  const labelStyle = `color:${cssColorValue(props.labelColor) || '#111827'};font-size:${cssValue(props.labelFontSize) || '14px'};font-weight:${formFontWeight(props.labelFontWeight) || '600'};font-family:${cssFontFamilyValue(props.labelFontFamily) || 'inherit'};letter-spacing:${formLetterSpacing(props.labelLetterSpacing)};text-transform:${formTextTransform(props.labelTextTransform)}${safeLabelLineHeight ? `;line-height:${safeLabelLineHeight}` : ''}`;
+  const safeLabelLetterSpacing = formLetterSpacing(props.labelLetterSpacing);
+  const labelStyle = `color:${cssColorValue(props.labelColor) || '#111827'};font-size:${cssValue(props.labelFontSize) || '14px'};font-weight:${formFontWeight(props.labelFontWeight) || '600'};font-family:${cssFontFamilyValue(props.labelFontFamily) || 'inherit'}${safeLabelLetterSpacing ? `;letter-spacing:${safeLabelLetterSpacing}` : ''};text-transform:${formTextTransform(props.labelTextTransform)}${safeLabelLineHeight ? `;line-height:${safeLabelLineHeight}` : ''}`;
   const controlStyle = `width:100%;height:${cssValue(props.inputHeight) || 'auto'};padding:${statsGridLength(props.inputPaddingTop, '14px')} ${statsGridLength(props.inputPaddingRight, '16px')} ${statsGridLength(props.inputPaddingBottom, '14px')} ${statsGridLength(props.inputPaddingLeft, '16px')};border:${formBorderWidth(props.inputBorderWidth) || '1px'} solid ${cssColorValue(props.inputBorderColor) || '#e5e7eb'};border-radius:${formBorderRadius(props.inputBorderRadius) || '12px'};background-color:${cssColorValue(props.inputBgColor) || '#ffffff'};color:${cssColorValue(props.inputColor) || '#111827'};font-size:${cssValue(props.inputFontSize) || '16px'};font-family:${cssFontFamilyValue(props.inputFontFamily) || 'inherit'};font-weight:${formFontWeight(props.inputFontWeight) || '400'}${safeInputLineHeight ? `;line-height:${safeInputLineHeight}` : ''};--monteby-preview-form-focus-color:${cssColorValue(props.inputFocusColor) || '#2563eb'}`;
   const mark = required ? `<span aria-hidden="true" style="color:${escapeAttr(cssColorValue(props.requiredColor) || '#ef4444')}">*</span>` : '';
   if (type === 'checkbox') {
@@ -1723,25 +1771,43 @@ function backgroundLayerV2Entry(layer) {
       repeat: cssValue(layer.repeat) || 'no-repeat',
     };
   }
-  if (kind === 'solid' || kind === 'color') {
-    const c = cssColorValue(layer.color);
+  if (kind === 'solid' || kind === 'color' || kind === 'colorwash') {
+    const c = cssColorValue(layer.color1 || layer.color);
     if (!c) return null;
     return { image: `linear-gradient(${c},${c})`, size: 'auto', position: 'center', repeat: 'no-repeat' };
   }
   if (kind === 'linear' || kind === 'linear-gradient' || kind === 'gradient' || kind === 'radial' || kind === 'radial-gradient') {
-    const rawStops = Array.isArray(layer.stops)
-      ? layer.stops.map((stop) => {
-        if (typeof stop === 'string') return cssColorValue(stop);
-        const c = cssColorValue(stop?.color);
-        if (!c) return '';
-        const pos = typeof stop?.position === 'number' ? `${stop.position}%` : cssValue(stop?.position);
-        return pos ? `${c} ${pos}` : c;
-      }).filter(Boolean)
-      : [cssColorValue(layer.color1 || layer.from), cssColorValue(layer.color2 || layer.to)].filter(Boolean);
+    const flatStops = [];
+    for (let index = 1; index <= 5; index += 1) {
+      const c = cssColorValue(layer[`color${index}`]);
+      if (!c) break;
+      const rawStop = layer[`color${index}Stop`];
+      let stopPos = '';
+      if (typeof rawStop === 'number' && Number.isFinite(rawStop)) {
+        stopPos = `${rawStop}%`;
+      } else if (typeof rawStop === 'string' && rawStop.trim() !== '') {
+        const trimmed = rawStop.trim();
+        stopPos = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(trimmed) ? `${trimmed}%` : (cssValue(trimmed) || '');
+      }
+      flatStops.push(stopPos ? `${c} ${stopPos}` : c);
+    }
+    const rawStops = flatStops.length >= 2
+      ? flatStops
+      : (Array.isArray(layer.stops)
+        ? layer.stops.map((stop) => {
+          if (typeof stop === 'string') return cssColorValue(stop);
+          const c = cssColorValue(stop?.color);
+          if (!c) return '';
+          const pos = typeof stop?.position === 'number' ? `${stop.position}%` : cssValue(stop?.position);
+          return pos ? `${c} ${pos}` : c;
+        }).filter(Boolean)
+        : [cssColorValue(layer.color1 || layer.from), cssColorValue(layer.color2 || layer.to)].filter(Boolean));
     if (rawStops.length < 2) return null;
     if (kind === 'radial' || kind === 'radial-gradient') {
       const shape = ['circle', 'ellipse'].includes(layer.shape) ? layer.shape : 'ellipse';
-      const pos = cssValue(layer.position) || 'center';
+      const posX = cssValue(layer.positionX);
+      const posY = cssValue(layer.positionY);
+      const pos = (posX || posY) ? `${posX || '50%'} ${posY || '50%'}` : (cssValue(layer.position) || '50% 50%');
       return {
         image: `radial-gradient(${shape} at ${pos}, ${rawStops.join(', ')})`,
         size: cssValue(layer.size) || 'auto',
@@ -1762,7 +1828,7 @@ function backgroundLayerV2Entry(layer) {
 
 function backgroundLayerStyles(props) {
   const layers = [];
-  if (Array.isArray(props.backgroundLayers) && props.backgroundLayers.length > 0) {
+  if (Number(props.backgroundModelVersion) === 2 && Array.isArray(props.backgroundLayers) && props.backgroundLayers.length > 0) {
     for (const rawLayer of props.backgroundLayers) {
       const parsed = backgroundLayerV2Entry(rawLayer);
       if (parsed) layers.push(parsed);

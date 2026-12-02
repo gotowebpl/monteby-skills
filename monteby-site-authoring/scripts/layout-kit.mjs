@@ -57,6 +57,33 @@ const { applySemanticMotionPlan } = motionContractModule;
 const TEXT_NODES = new Set(['Heading', 'Text', 'MultilineHeading']);
 const EDGE_WIDTHS = ['borderTopWidth', 'borderRightWidth', 'borderBottomWidth', 'borderLeftWidth'];
 const ANCHOR_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const FETCH_TIMEOUT_MS = 30_000;
+
+function validateSafeSiteUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || ''));
+  } catch {
+    throw new Error('unsafe_site_url: wymagany jest poprawny adres URL (https:// lub lokalny http://localhost / http://127.0.0.1)');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('blocked_secrets: nie osadzaj poświadczeń w adresie URL; użyj authEnv');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const isLocalDev = LOCAL_DEV_HOSTS.has(hostname) || hostname.endsWith('.localhost');
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocalDev)) {
+    throw new Error(`unsafe_site_url: niedozwolony schemat lub host ${parsed.protocol}//${parsed.hostname}; wymagane https:// lub lokalny http://localhost / http://127.0.0.1`);
+  }
+  return parsed.toString().replace(/\/$/, '');
+}
+
+function formatAuthorizationHeader(rawAuth) {
+  const trimmed = String(rawAuth || '').trim();
+  if (!trimmed) return '';
+  if (/^(?:Basic|Bearer)\s+\S/iu.test(trimmed)) return trimmed;
+  return `Basic ${Buffer.from(trimmed).toString('base64')}`;
+}
 
 export class Kit {
   constructor(contract, options = {}) {
@@ -112,8 +139,12 @@ export class Kit {
     if (authEnv !== undefined && !auth) {
       throw new Error(`blocked_secrets: zmienna środowiskowa ${authEnv} nie jest ustawiona`);
     }
-    const response = await fetch(`${baseUrl.replace(/\/$/, '')}/wp-json/monteby/v1/contract`, {
-      headers: auth ? { Authorization: `Basic ${Buffer.from(auth).toString('base64')}` } : {},
+    const safeBaseUrl = validateSafeSiteUrl(baseUrl);
+    const authorization = formatAuthorizationHeader(auth);
+    const response = await fetch(`${safeBaseUrl}/wp-json/monteby/v1/contract`, {
+      headers: authorization ? { Authorization: authorization } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Kontrakt niedostępny: HTTP ${response.status}`);
     return new Kit(await response.json());

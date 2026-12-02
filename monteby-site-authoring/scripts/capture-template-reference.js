@@ -5,8 +5,76 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
-const { pathToFileURL } = require('url');
+const { pathToFileURL, fileURLToPath } = require('url');
 const { buildContentLedger, captureSemanticContent, mergeDirectTextEntries } = require('./content-ledger');
+
+const PLAYWRIGHT_PACKAGE_ALLOWLIST = new Set(['playwright', '@playwright/test']);
+const PLAYWRIGHT_PACKAGE_PATTERN = /^(@playwright\/test|playwright)(?:@\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)?$/;
+const SENSITIVE_ENV_KEY_PATTERN = /(?:^MONTEBY_AUTH_HEADER$|TOKEN|SECRET|PASSWORD|KEY)/i;
+
+function validatePlaywrightPackage(value) {
+  const raw = String(value || '').trim();
+  const match = PLAYWRIGHT_PACKAGE_PATTERN.exec(raw);
+  if (!match || !PLAYWRIGHT_PACKAGE_ALLOWLIST.has(match[1])) {
+    throw new Error(`Unsafe --playwright-package "${raw}". Allowed packages: playwright, @playwright/test (optionally pinned with @x.y.z).`);
+  }
+  return raw;
+}
+
+function sanitizeBrowserChildEnv(sourceEnv = process.env) {
+  const safe = {};
+  for (const [key, value] of Object.entries(sourceEnv || {})) {
+    if (SENSITIVE_ENV_KEY_PATTERN.test(key)) {
+      continue;
+    }
+    if (value !== undefined) {
+      safe[key] = value;
+    }
+  }
+  return safe;
+}
+
+function stripUrlCredentials(rawUrl) {
+  const value = String(rawUrl || '').trim();
+  if (!value) {
+    return '';
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.username || parsed.password) {
+      parsed.username = '';
+      parsed.password = '';
+      return parsed.toString();
+    }
+    return value;
+  } catch {
+    return value;
+  }
+}
+
+function resolveFileCaptureRoot(htmlFile) {
+  if (!htmlFile) {
+    return '';
+  }
+  const resolved = path.resolve(htmlFile);
+  return path.dirname(fs.existsSync(resolved) ? fs.realpathSync(resolved) : resolved);
+}
+
+function isAllowedFileSubresource(requestUrl, allowedRoot, toPath = fileURLToPath) {
+  try {
+    const parsed = new URL(String(requestUrl || ''));
+    if (parsed.protocol !== 'file:') {
+      return false;
+    }
+    const targetPath = toPath(parsed);
+    const resolvedTarget = fs.existsSync(targetPath) ? fs.realpathSync(targetPath) : path.resolve(targetPath);
+    const resolvedRoot = fs.existsSync(allowedRoot) ? fs.realpathSync(allowedRoot) : path.resolve(allowedRoot);
+    const relativePath = path.relative(resolvedRoot, resolvedTarget);
+    return relativePath === '' || (!relativePath.startsWith('..') && !path.isAbsolute(relativePath));
+  } catch {
+    return false;
+  }
+}
 
 const DEFAULT_VIEWPORTS = [
   { label: 'desktop', width: 1440, height: 1200 },
@@ -115,7 +183,7 @@ function parseArgs(argv) {
     index += 1;
 
     if (arg === '--url') {
-      options.url = value;
+      options.url = stripUrlCredentials(value);
     } else if (arg === '--out-dir') {
       options.outDir = path.resolve(value);
     } else if (arg === '--name') {
@@ -131,7 +199,7 @@ function parseArgs(argv) {
     } else if (arg === '--html-file') {
       options.htmlFile = path.resolve(value);
     } else if (arg === '--playwright-package') {
-      options.playwrightPackage = value;
+      options.playwrightPackage = validatePlaywrightPackage(value);
     } else if (arg === '--content-region') {
       options.contentRegion = value;
     }
@@ -1877,14 +1945,18 @@ function captureViewportArtifacts(options, viewport, screenshotFile, layoutFile)
   fs.writeFileSync(scriptFile, renderedLayoutCaptureScript());
 
   try {
+    const playwrightPackage = validatePlaywrightPackage(options.playwrightPackage);
     const npx = resolveNpxInvocation();
-    const result = spawnSync(npx.command, [...npx.args, '--yes', '-p', options.playwrightPackage, 'node', scriptFile], {
+    const browserUrl = referenceBrowserUrl(options);
+    const fileCaptureRoot = resolveFileCaptureRoot(options.htmlFile);
+    const result = spawnSync(npx.command, [...npx.args, '--yes', '-p', playwrightPackage, 'node', scriptFile], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: captureViewportTimeoutMs(options, viewport),
       env: {
-        ...process.env,
-        MONTEBY_REFERENCE_CAPTURE_URL: referenceBrowserUrl(options),
+        ...sanitizeBrowserChildEnv(process.env),
+        MONTEBY_REFERENCE_CAPTURE_URL: browserUrl,
+        MONTEBY_REFERENCE_CAPTURE_FILE_ROOT: fileCaptureRoot,
         MONTEBY_REFERENCE_CAPTURE_SCREENSHOT_OUT: screenshotPath,
         MONTEBY_REFERENCE_CAPTURE_LAYOUT_OUT: layoutPath,
         MONTEBY_REFERENCE_CAPTURE_WIDTH: String(viewport.width),
@@ -1894,14 +1966,14 @@ function captureViewportArtifacts(options, viewport, screenshotFile, layoutFile)
         MONTEBY_REFERENCE_CAPTURE_FULL_PAGE: options.fullPage ? '1' : '',
         MONTEBY_REFERENCE_CAPTURE_CONTENT_REGION: options.contentRegion || '',
         MONTEBY_REFERENCE_CAPTURE_RESOURCE_THROTTLE: options.resourceThrottle ? '1' : '',
-        MONTEBY_REFERENCE_SCREENSHOT_URL: referenceBrowserUrl(options),
+        MONTEBY_REFERENCE_SCREENSHOT_URL: browserUrl,
         MONTEBY_REFERENCE_SCREENSHOT_OUT: screenshotPath,
         MONTEBY_REFERENCE_SCREENSHOT_WIDTH: String(viewport.width),
         MONTEBY_REFERENCE_SCREENSHOT_HEIGHT: String(viewport.height),
         MONTEBY_REFERENCE_SCREENSHOT_WAIT_MS: String(options.waitMs),
         MONTEBY_REFERENCE_SCREENSHOT_CHANNEL: options.channel,
         MONTEBY_REFERENCE_SCREENSHOT_FULL_PAGE: options.fullPage ? '1' : '',
-        MONTEBY_REFERENCE_LAYOUT_URL: referenceBrowserUrl(options),
+        MONTEBY_REFERENCE_LAYOUT_URL: browserUrl,
         MONTEBY_REFERENCE_LAYOUT_OUT: layoutPath,
         MONTEBY_REFERENCE_LAYOUT_WIDTH: String(viewport.width),
         MONTEBY_REFERENCE_LAYOUT_HEIGHT: String(viewport.height),
@@ -2065,7 +2137,7 @@ function referenceBrowserUrl(options) {
     return pathToFileURL(options.htmlFile).href;
   }
 
-  return options.url;
+  return stripUrlCredentials(options.url);
 }
 
 function fileExistsWithContent(file) {
@@ -4761,8 +4833,9 @@ const warmLazyMedia = ${warmLazyMedia.toString()};
       height: Number(process.env.MONTEBY_REFERENCE_CAPTURE_HEIGHT || process.env.MONTEBY_REFERENCE_LAYOUT_HEIGHT || '1200'),
     },
   });
-  if (resourceThrottleEnabled()) {
-    await installResourceThrottle(page);
+  const fileCaptureRoot = process.env.MONTEBY_REFERENCE_CAPTURE_FILE_ROOT || '';
+  if (resourceThrottleEnabled() || fileCaptureRoot) {
+    await installFileSubresourceGuard(page, fileCaptureRoot, resourceThrottleEnabled());
   }
   await navigateForCapture(page, process.env.MONTEBY_REFERENCE_CAPTURE_URL || process.env.MONTEBY_REFERENCE_LAYOUT_URL);
   const waitMs = Number(process.env.MONTEBY_REFERENCE_CAPTURE_WAIT_MS || process.env.MONTEBY_REFERENCE_LAYOUT_WAIT_MS || '0');
@@ -4929,6 +5002,29 @@ async function navigateForCapture(page, url) {
 function resourceThrottleEnabled() {
   return process.env.MONTEBY_REFERENCE_CAPTURE_RESOURCE_THROTTLE === '1'
     || process.env.MONTEBY_REFERENCE_LAYOUT_RESOURCE_THROTTLE === '1';
+}
+
+async function installFileSubresourceGuard(page, allowedRoot, throttleEnabled) {
+  const { fileURLToPath } = require('url');
+  const isAllowedFileSubresource = ${isAllowedFileSubresource.toString()};
+  const normalizedRoot = allowedRoot
+    ? (fs.existsSync(allowedRoot) ? fs.realpathSync(allowedRoot) : path.resolve(allowedRoot))
+    : '';
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    const requestUrl = String(request.url() || '');
+    if (normalizedRoot && requestUrl.toLowerCase().startsWith('file:')) {
+      if (!isAllowedFileSubresource(requestUrl, normalizedRoot, fileURLToPath)) {
+        await route.abort('accessdenied').catch(() => {});
+        return;
+      }
+    }
+    if (throttleEnabled && shouldBlockResource(request.resourceType(), requestUrl)) {
+      await route.abort().catch(() => {});
+      return;
+    }
+    await route.continue().catch(() => {});
+  });
 }
 
 async function installResourceThrottle(page) {
@@ -5572,19 +5668,25 @@ module.exports = {
   captureViewportTimeoutMs,
   finalizeCapturedLayoutCoverage,
   meaningfulFirstViewportMediaCoverage,
+  isAllowedFileSubresource,
   loadPlaywright,
   paintedBackgroundImageRect,
   parseArgs,
   primaryFontEvidence,
   probeMotionEnvironment,
   probeRenderedTabInteractions,
+  referenceBrowserUrl,
   renderReferenceBrief,
   renderedLayoutCaptureScript,
   renderedMediaSurfaces,
+  resolveFileCaptureRoot,
   resolveNpxInvocation,
   safeCapturedFontFamily,
   safeGradientEvidence,
+  sanitizeBrowserChildEnv,
+  stripUrlCredentials,
   usage,
+  validatePlaywrightPackage,
   waitForFontFaceSet,
   waitForImageDecode,
   warmLazyMedia,

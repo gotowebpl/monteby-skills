@@ -45,6 +45,95 @@
 'use strict';
 
 import { readFile, writeFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+
+const LOCAL_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+const FETCH_TIMEOUT_MS = 30_000;
+const SAFE_CSS_PROPERTY_PATTERN = /^-?[a-zA-Z_][a-zA-Z0-9_-]*$/;
+
+export function validateFetchUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || ''));
+  } catch {
+    throw new Error('unsafe_url: wymagany jest poprawny adres URL (https:// lub lokalny http://localhost / http://127.0.0.1)');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('blocked_secrets: nie osadzaj poświadczeń w adresie URL');
+  }
+  const hostname = parsed.hostname.toLowerCase();
+  const isLocalDev = LOCAL_DEV_HOSTS.has(hostname) || hostname.endsWith('.localhost');
+  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLocalDev)) {
+    throw new Error(`unsafe_url: niedozwolony schemat lub host ${parsed.protocol}//${parsed.hostname}; wymagane https:// lub lokalny http://localhost / http://127.0.0.1`);
+  }
+  return parsed.toString();
+}
+
+function decodeCssEscapes(input) {
+  return String(input || '')
+    .replace(/\\([0-9a-fA-F]{1,6})[ \t\r\n\f]?/g, (_, hex) => {
+      const codePoint = Number.parseInt(hex, 16);
+      if (!Number.isFinite(codePoint) || codePoint <= 0 || codePoint > 0x10ffff) return '';
+      return String.fromCodePoint(codePoint);
+    })
+    .replace(/\\([^\r\n\f0-9a-fA-F])/g, '$1');
+}
+
+function normalizeCssForSecurityCheck(input) {
+  let current = decodeCssEscapes(input);
+  for (let i = 0; i < 3; i += 1) {
+    const next = decodeCssEscapes(current.replace(/\/\*[\s\S]*?\*\//g, ''));
+    if (next === current) break;
+    current = next;
+  }
+  return current;
+}
+
+function assertSafeCssText(rawText, label, { forbidBraces = true, forbidCommentClose = true } = {}) {
+  const text = String(rawText ?? '');
+  if (forbidCommentClose && text.includes('*/')) {
+    throw new Error(`unsafe_css: ${label} zawiera niedozwoloną sekwencję "*/"`);
+  }
+  if (forbidBraces && (text.includes('{') || text.includes('}'))) {
+    throw new Error(`unsafe_css: ${label} zawiera niedozwolony znak "{" lub "}"`);
+  }
+  const normalized = normalizeCssForSecurityCheck(text);
+  if (forbidBraces && (normalized.includes('{') || normalized.includes('}'))) {
+    throw new Error(`unsafe_css: ${label} zawiera zakodowany znak "{" lub "}"`);
+  }
+  if (/<\/\s*style\b/i.test(text) || /<\/\s*style\b/i.test(normalized)) {
+    throw new Error(`unsafe_css: ${label} zawiera niedozwolony znacznik "</style>"`);
+  }
+  if (/@\s*import\b/i.test(normalized)) {
+    throw new Error(`unsafe_css: ${label} zawiera niedozwoloną regułę "@import"`);
+  }
+  const urlMatches = normalized.matchAll(/url\s*\(\s*(['"]?)([^)'"]*)\1\s*\)/gi);
+  for (const match of urlMatches) {
+    const target = String(match[2] || '').trim();
+    if (/^(?:https?:|\/\/|ftp:|data:|javascript:|file:)/i.test(target) || /:\/\/|\/\//.test(target)) {
+      throw new Error(`unsafe_css: ${label} zawiera niedozwolony zewnętrzny adres url(...)`);
+    }
+  }
+}
+
+export function assertSafeCssRule(rule, selector) {
+  if (rule.comment) assertSafeCssText(rule.comment, 'comment', { forbidBraces: true, forbidCommentClose: true });
+  if (rule.prefix) assertSafeCssText(rule.prefix, 'prefix', { forbidBraces: true, forbidCommentClose: true });
+  assertSafeCssText(selector, 'selector', { forbidBraces: true, forbidCommentClose: true });
+  if (rule.state) assertSafeCssText(rule.state, 'state', { forbidBraces: true, forbidCommentClose: true });
+  if (rule.pseudo) assertSafeCssText(rule.pseudo, 'pseudo', { forbidBraces: true, forbidCommentClose: true });
+  for (const [property, value] of Object.entries(rule.declarations || {})) {
+    if (!SAFE_CSS_PROPERTY_PATTERN.test(property)) {
+      throw new Error(`unsafe_css: niedozwolona nazwa właściwości CSS "${property}"`);
+    }
+    assertSafeCssText(property, `property(${property})`, { forbidBraces: true, forbidCommentClose: true });
+    assertSafeCssText(value, `value(${property})`, { forbidBraces: true, forbidCommentClose: true });
+  }
+}
+
+export function assertSafeGeneratedCss(cssText) {
+  assertSafeCssText(cssText, 'generated-css', { forbidBraces: false, forbidCommentClose: false });
+}
 
 function parseArgs(argv) {
   const args = {};
@@ -179,17 +268,17 @@ function renderDeclarations(declarations, important) {
 
 const NATIVE_STATE_DECL_PROPS = {
   hover: {
-    'background-color': ['hoverBackgroundColor', 'hoverBackground'],
-    background: ['hoverBackgroundColor', 'hoverBackground'],
+    'background-color': ['hoverBg'],
+    background: ['hoverBg'],
     color: ['hoverColor', 'hoverTextColor', 'hoverLinkColor'],
     'border-color': ['hoverBorderColor'],
-    'box-shadow': ['hoverBoxShadow'],
+    'box-shadow': ['hoverShadow'],
     opacity: ['hoverOpacity'],
-    transform: ['hoverLift', 'hoverTranslateY', 'hoverScale'],
+    transform: ['hoverLift', 'hoverTranslateY', 'hoverScaleX', 'hoverScaleY'],
   },
   active: {
-    'background-color': ['activeBackgroundColor', 'activeBackground'],
-    background: ['activeBackgroundColor', 'activeBackground'],
+    'background-color': ['activeBg'],
+    background: ['activeBg'],
     color: ['activeColor', 'activeTextColor'],
     'border-color': ['activeBorderColor'],
   },
@@ -199,10 +288,12 @@ const NATIVE_DECL_PROPS = {
   transition: ['transitionDuration', 'transitionProperty', 'transitionTimingFunction', 'hoverTransitionDuration'],
   'transition-duration': ['transitionDuration', 'hoverTransitionDuration'],
   'mix-blend-mode': ['mixBlendMode', 'overlayBlendMode'],
+  'box-shadow': ['boxShadow', 'boxShadowLayers'],
+  filter: ['imageBrightness', 'imageContrast', 'imageSaturate', 'imageGrayscale'],
   position: ['sticky'],
 };
 
-function isRuleCoveredByContract(rule, contractPropsSet, blockedPropsSet) {
+export function isRuleCoveredByContract(rule, contractPropsSet, blockedPropsSet) {
   if (!contractPropsSet || contractPropsSet.size === 0) return false;
   const entries = Object.entries(rule.declarations || {});
   if (entries.length === 0) return false;
@@ -240,7 +331,11 @@ async function main() {
     }
     for (const prop of contract.authoring?.blockedProps || []) blockedPropsSet.add(prop);
   }
-  const response = await fetch(args.url);
+  const safeUrl = validateFetchUrl(args.url);
+  const response = await fetch(safeUrl, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!response.ok) {
     console.error(`Strona nie odpowiada: HTTP ${response.status}`);
     process.exit(2);
@@ -276,6 +371,7 @@ async function main() {
       missing.push(rule);
       continue;
     }
+    assertSafeCssRule(rule, target.selector);
     const state = rule.state ? `:${rule.state}` : '';
     const pseudo = rule.pseudo || '';
     const prefix = rule.prefix || '';
@@ -286,7 +382,9 @@ async function main() {
     emitted += 1;
   }
 
-  await writeFile(args.out, lines.join('\n'), 'utf8');
+  const renderedCss = lines.join('\n');
+  assertSafeGeneratedCss(renderedCss);
+  await writeFile(args.out, renderedCss, 'utf8');
 
   console.log(`Reguł w planie: ${(plan.rules || []).length} | zapisanych: ${emitted}`);
   if (contractLowered.length > 0) {
@@ -303,4 +401,9 @@ async function main() {
   process.exit(missing.length ? 1 : 0);
 }
 
-main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  });
+}

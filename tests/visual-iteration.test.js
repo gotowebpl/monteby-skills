@@ -48,7 +48,7 @@ test('visual iteration runs target, draft, render, candidate capture, and benchm
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -151,7 +151,7 @@ test('visual iteration captures long mobile diagnostic when reference photos sit
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--viewport-only',
     '--json',
   ], {
@@ -217,7 +217,7 @@ test('visual iteration names screenshot budget failures explicitly', () => {
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,

@@ -106,7 +106,7 @@ if (path.basename(process.argv[1] || '') === 'generate-random-html-target.js') {
     '--viewport-timeout-ms',
     '1000',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -183,7 +183,7 @@ setInterval(() => {}, 1000);
     '--viewport-timeout-ms',
     '500',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -254,7 +254,7 @@ test('start visual benchmark generates target, audits it, and writes next steps'
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -339,7 +339,7 @@ test('start visual benchmark can use a local HTML reference without forcing mark
     '--wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -449,7 +449,7 @@ if (layoutOut) {
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -512,7 +512,7 @@ test('start visual benchmark blocks incomplete capture evidence before target ge
       '--reference-wait-ms',
       '0',
       '--playwright-package',
-      'fake-playwright',
+      'playwright',
       ...scenario.modeArgs,
       '--json',
     ], {
@@ -706,7 +706,7 @@ ${fakePngShellCommand()}
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--viewport-timeout-ms',
     '240000',
     '--json',
@@ -847,7 +847,7 @@ test('start visual benchmark rejects Maidy fallbacks without cutout or composite
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -904,7 +904,7 @@ test('start visual benchmark accepts a generated Maidy fallback with a configure
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -958,7 +958,7 @@ test('start visual benchmark rejects Careglo fallbacks with generic car stock in
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1010,7 +1010,7 @@ test('start visual benchmark rejects Lumen fallbacks without doctor cutout hero 
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1127,7 +1127,7 @@ function writeTexturedPng(file) {
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1185,7 +1185,7 @@ test('start visual benchmark infers fallback archetype from captured reference c
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1241,7 +1241,7 @@ test('start visual benchmark proceeds with an unknown captured URL as a generic 
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1357,7 +1357,7 @@ printf fakepng > "$last"
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,
@@ -1490,7 +1490,7 @@ printf fakepng > "$last"
     '--reference-wait-ms',
     '0',
     '--playwright-package',
-    'fake-playwright',
+    'playwright',
     '--json',
   ], {
     cwd: root,

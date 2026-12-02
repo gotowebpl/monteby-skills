@@ -4108,11 +4108,21 @@ async function runDocumentsList(options, authHeader) {
   }
   assertExactFields(
     document,
-    ['items', 'page', 'perPage', 'total', 'totalPages'],
+    ['items', 'page', 'perPage', 'total', 'totalPages', 'totalScope', 'permissionFilteringApplied'],
     options.command,
     'documents response',
     'CAPABILITY_RESPONSE_INVALID'
   );
+  if (
+    (Object.hasOwn(document, 'totalScope') && (typeof document.totalScope !== 'string' || document.totalScope.trim() === ''))
+    || (Object.hasOwn(document, 'permissionFilteringApplied') && typeof document.permissionFilteringApplied !== 'boolean')
+  ) {
+    throw new ClientError('The documents resource returned invalid scope metadata.', {
+      code: 'CAPABILITY_RESPONSE_INVALID',
+      stage: options.command,
+      nextAction: 'Repair the Builder response before using it for authoring.',
+    });
+  }
   document.items.forEach((item, index) => (
     validateDocumentSummary(item, options.command, `documents.items[${index}]`)
   ));
@@ -5709,6 +5719,14 @@ async function runAbilitiesList(options, authHeader) {
   });
 }
 
+function needsLosslessAbilityInputJson(input) {
+  for (const [key, value] of Object.entries(input)) {
+    if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/u.test(key)) return true;
+    if (value === null || Array.isArray(value) || isObject(value)) return true;
+  }
+  return false;
+}
+
 function appendAbilityQuery(parameters, field, value, stage) {
   if (Array.isArray(value)) {
     value.forEach((item, index) => appendAbilityQuery(parameters, `${field}[${index}]`, item, stage));
@@ -5755,7 +5773,7 @@ async function runAbility(options, authHeader) {
       nextAction: 'Choose an exact name returned by abilities-list.',
     });
   }
-  if (ability.meta.annotations.readonly !== true || ability.meta.annotations.destructive !== false) {
+  if (ability.meta.annotations.destructive !== false) {
     throw new ClientError('Destructive Abilities are blocked by the canonical authoring client.', {
       code: 'CAPABILITY_MUTATION_REQUIRES_CANONICAL_CLIENT', stage: options.command,
       nextAction: 'Use save, patch-save, revision-restore, SEO or global-style commands with their full proof chain.',
@@ -5782,16 +5800,29 @@ async function runAbility(options, authHeader) {
     options.command,
     [`/${abilities.descriptor.restNamespace}`]
   );
-  const parameters = new URLSearchParams();
-  appendAbilityQuery(parameters, 'input', input, options.command);
-  const endpoint = parameters.size > 0 ? `${endpointPath}?${parameters.toString()}` : endpointPath;
-  if (endpoint.length > 16_384) {
-    throw new ClientError('Ability input is too large for the read-only GET transport.', {
-      code: 'CAPABILITY_INPUT_TOO_LARGE', stage: options.command,
-      nextAction: 'Use the equivalent descriptor-driven Monteby REST command for large layout candidates.',
+  let response;
+  if (ability.meta.annotations.readonly === true) {
+    const parameters = new URLSearchParams();
+    if (needsLosslessAbilityInputJson(input)) {
+      parameters.append('input[inputJson]', JSON.stringify(input));
+    } else {
+      appendAbilityQuery(parameters, 'input', input, options.command);
+    }
+    const endpoint = parameters.size > 0 ? `${endpointPath}?${parameters.toString()}` : endpointPath;
+    if (endpoint.length > 16_384) {
+      throw new ClientError('Ability input is too large for the read-only GET transport.', {
+        code: 'CAPABILITY_INPUT_TOO_LARGE', stage: options.command,
+        nextAction: 'Use the equivalent descriptor-driven Monteby REST command for large layout candidates.',
+      });
+    }
+    response = await requestDeclared(options, authHeader, { method: 'GET', endpoint });
+  } else {
+    response = await requestDeclared(options, authHeader, {
+      method: 'POST',
+      endpoint: endpointPath,
+      body: { input },
     });
   }
-  const response = await requestDeclared(options, authHeader, { method: 'GET', endpoint });
   if (!response.ok) return httpFailureResult(options.command, response, { input: options.input, ability: options.name });
   const outputErrors = operationSchemaErrors(response.data, outputSchema);
   if (outputErrors.length > 0) {
@@ -5802,7 +5833,11 @@ async function runAbility(options, authHeader) {
   }
   const output = isObject(response.data) ? { ...response.data } : response.data;
   const artifacts = { input: options.input };
-  const evidence = { ability: options.name, readonly: true, idempotent: ability.meta.annotations.idempotent };
+  const evidence = {
+    ability: options.name,
+    readonly: ability.meta.annotations.readonly,
+    idempotent: ability.meta.annotations.idempotent,
+  };
   if (isObject(output) && typeof output.html === 'string') {
     const extension = path.extname(options.out);
     const previewFile = path.join(path.dirname(options.out), `${path.basename(options.out, extension)}-ability.html`);
