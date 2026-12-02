@@ -57,7 +57,7 @@ function color(value) {
 const px = (n) => `${Math.round(n)}px`;
 
 /** Kolumny siatki z policzonego stylu → token kontraktu. */
-function gridToken(template, report, path) {
+function gridToken(template, report, path, allowedTokens = null) {
   const widths = String(template)
     .split(' ')
     .map((part) => parseFloat(part))
@@ -69,8 +69,11 @@ function gridToken(template, report, path) {
   const equal = (max - min) / max < 0.03;
 
   if (equal) {
-    const tokens = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 6: 'six' };
-    if (tokens[count]) return { token: tokens[count] };
+    const tokens = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' };
+    const candidate = tokens[count];
+    if (candidate && (!allowedTokens || allowedTokens.has(candidate))) {
+      return { token: candidate };
+    }
     if (count === 5) return { flexEqual: 5 };
     report.push({ path, issue: `siatka ${count} równych kolumn bez tokenu — użyto flex z flexBasis`, target: 'compiler-fallback' });
     return { flexEqual: count };
@@ -88,6 +91,7 @@ function gridToken(template, report, path) {
 /** Deterministyczne warianty responsywne dla tokenów siatki. */
 const RESPONSIVE_GRID = {
   six: { tablet: 'three', mobile: 'one' },
+  five: { tablet: 'two', mobile: 'one' },
   four: { tablet: 'two', mobile: 'one' },
   three: { tablet: 'two', mobile: 'one' },
   two: { tablet: 'one', mobile: 'one' },
@@ -98,8 +102,9 @@ const RESPONSIVE_GRID = {
  * Policzony background-image → propsy tła.
  * Obsługuje: url(...), linear-gradient(2 stopnie), radial+linear (akcent).
  */
-function backgroundProps(style, report, path, mediaToReplace) {
+function backgroundProps(style, report, path, mediaToReplace, targetProps = null) {
   const out = {};
+  const supportsLayers = targetProps instanceof Set && targetProps.has('backgroundLayers');
   if (style.background) out.background = color(style.background);
   const image = style.backgroundImage;
   if (!image) return out;
@@ -116,7 +121,7 @@ function backgroundProps(style, report, path, mediaToReplace) {
       out.backgroundType = 'image';
       out.backgroundImage = src;
       mediaToReplace.push({ path, src, note: 'obraz tła z makiety — podmień na medium z biblioteki serwisu' });
-      if (urls.length > 1 || linears.length || radials.length) {
+      if ((urls.length > 1 || linears.length || radials.length) && !supportsLayers) {
         report.push({ path, issue: 'wiele warstw tła z obrazem — kontrakt niesie jedną; nadmiar do arkusza', target: 'child-theme' });
       }
       return out;
@@ -134,10 +139,10 @@ function backgroundProps(style, report, path, mediaToReplace) {
       out.gradientAngle = angleMatch ? Math.round(parseFloat(angleMatch[1])) : 180;
       out.gradientColor1 = color(stops[0].replace(/\s+\d+%$/, ''));
       out.gradientColor2 = color(stops[1].replace(/\s+\d+%$/, ''));
-    } else {
+    } else if (!supportsLayers) {
       report.push({ path, issue: `gradient o ${stops.length} stopniach — kontrakt niesie dwa`, target: 'child-theme' });
     }
-  } else if (linears.length > 1) {
+  } else if (linears.length > 1 && !supportsLayers) {
     report.push({ path, issue: 'wiele gradientów liniowych — kontrakt niesie jeden', target: 'child-theme' });
   }
 
@@ -157,7 +162,7 @@ function backgroundProps(style, report, path, mediaToReplace) {
         out.backgroundAccentPositionY = at[2];
       }
     }
-  } else if (radials.length) {
+  } else if (radials.length && !supportsLayers) {
     report.push({ path, issue: 'gradient radialny bez bazy liniowej lub mnogi — poza kontraktem', target: 'child-theme' });
   }
 
@@ -166,7 +171,7 @@ function backgroundProps(style, report, path, mediaToReplace) {
 
 /** Wspólne propsy pudełka z policzonych stylów. */
 function boxProps(style, report, path, mediaToReplace, targetProps = null) {
-  const props = { ...backgroundProps(style, report, path, mediaToReplace) };
+  const props = { ...backgroundProps(style, report, path, mediaToReplace, targetProps) };
 
   if (style.padding) {
     const [t, r, b, l] = style.padding;
@@ -227,6 +232,9 @@ function boxProps(style, report, path, mediaToReplace, targetProps = null) {
     }
   } else if (style.position) {
     report.push({ path, issue: `position: ${style.position} — poza kontraktem`, target: 'rebuild-as-node' });
+  }
+  if (style.mixBlendMode && targetProps instanceof Set && targetProps.has('mixBlendMode')) {
+    props.mixBlendMode = style.mixBlendMode;
   }
   if (style.boxShadow) {
     report.push({ path, issue: 'boxShadow z makiety — przenieś ręcznie na kontrolki boxShadow*', target: 'manual-controls' });

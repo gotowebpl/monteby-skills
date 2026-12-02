@@ -2,9 +2,11 @@
 /**
  * emit-child-theme-css.mjs
  *
- * Generuje arkusz motywu potomnego dla residuów — rzeczy, których kontrakt nie
- * wyraża (stany :hover, sticky, osie fontu zmiennego, druga warstwa tła,
- * resety wtyczki).
+ * Generuje arkusz motywu potomnego dla residuów — wyłącznie dla deklaracji,
+ * których aktualny kontrakt Monteby nie wyraża natywnie. Natywne kontrolki
+ * kontraktu (np. stany :hover/:active, sticky, backgroundLayers, transition,
+ * mix-blend-mode, wagi fontów zmiennych) należy obniżać do propsów, nie do
+ * selektorów `.gcb-*`.
  *
  * Dlaczego generator, a nie plik pisany ręcznie: klasy renderera (`gcb-…`) są
  * skrótem propsów węzła i zmieniają się przy każdej edycji layoutu. Selektor
@@ -175,6 +177,52 @@ function renderDeclarations(declarations, important) {
     .join('\n');
 }
 
+const NATIVE_STATE_DECL_PROPS = {
+  hover: {
+    'background-color': ['hoverBackgroundColor', 'hoverBackground'],
+    background: ['hoverBackgroundColor', 'hoverBackground'],
+    color: ['hoverColor', 'hoverTextColor', 'hoverLinkColor'],
+    'border-color': ['hoverBorderColor'],
+    'box-shadow': ['hoverBoxShadow'],
+    opacity: ['hoverOpacity'],
+    transform: ['hoverLift', 'hoverTranslateY', 'hoverScale'],
+  },
+  active: {
+    'background-color': ['activeBackgroundColor', 'activeBackground'],
+    background: ['activeBackgroundColor', 'activeBackground'],
+    color: ['activeColor', 'activeTextColor'],
+    'border-color': ['activeBorderColor'],
+  },
+};
+
+const NATIVE_DECL_PROPS = {
+  transition: ['transitionDuration', 'transitionProperty', 'transitionTimingFunction', 'hoverTransitionDuration'],
+  'transition-duration': ['transitionDuration', 'hoverTransitionDuration'],
+  'mix-blend-mode': ['mixBlendMode', 'overlayBlendMode'],
+  position: ['sticky'],
+};
+
+function isRuleCoveredByContract(rule, contractPropsSet, blockedPropsSet) {
+  if (!contractPropsSet || contractPropsSet.size === 0) return false;
+  const entries = Object.entries(rule.declarations || {});
+  if (entries.length === 0) return false;
+  const state = typeof rule.state === 'string' ? rule.state.toLowerCase() : '';
+  return entries.every(([prop, value]) => {
+    const key = prop.toLowerCase();
+    if (state === 'hover' || state === 'active') {
+      const candidates = NATIVE_STATE_DECL_PROPS[state]?.[key] || [];
+      return candidates.some((name) => contractPropsSet.has(name) && !blockedPropsSet.has(name));
+    }
+    if (key === 'position') {
+      return String(value).trim().toLowerCase() === 'sticky'
+        && contractPropsSet.has('sticky')
+        && !blockedPropsSet.has('sticky');
+    }
+    const candidates = NATIVE_DECL_PROPS[key] || [];
+    return candidates.some((name) => contractPropsSet.has(name) && !blockedPropsSet.has(name));
+  });
+}
+
 async function main() {
   const args = parseArgs(process.argv);
   if (!args.url || !args.plan || !args.out) {
@@ -183,6 +231,15 @@ async function main() {
   }
 
   const plan = JSON.parse(await readFile(args.plan, 'utf8'));
+  const contractPropsSet = new Set();
+  const blockedPropsSet = new Set();
+  if (args.contract && typeof args.contract === 'string') {
+    const contract = JSON.parse(await readFile(args.contract, 'utf8'));
+    for (const component of contract.components || []) {
+      for (const prop of component.props || []) contractPropsSet.add(prop);
+    }
+    for (const prop of contract.authoring?.blockedProps || []) blockedPropsSet.add(prop);
+  }
   const response = await fetch(args.url);
   if (!response.ok) {
     console.error(`Strona nie odpowiada: HTTP ${response.status}`);
@@ -205,7 +262,12 @@ async function main() {
   let emitted = 0;
 
   for (const rule of plan.rules || []) {
-    if (rule?.loweredToContract === true || rule?.bucket === 'contract' || (rule?.target && rule.target !== 'child-theme')) {
+    if (
+      rule?.loweredToContract === true
+      || rule?.bucket === 'contract'
+      || (rule?.target && rule.target !== 'child-theme')
+      || isRuleCoveredByContract(rule, contractPropsSet, blockedPropsSet)
+    ) {
       contractLowered.push(rule);
       continue;
     }

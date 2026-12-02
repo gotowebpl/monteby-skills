@@ -25,8 +25,8 @@ import { readFile, writeFile } from 'node:fs/promises';
  */
 const PROPERTY_TO_PROP = {
   'background-color': ['background', 'backgroundColor', 'cellBg'],
-  background: ['background', 'backgroundType'],
-  'background-image': ['backgroundImage'],
+  background: ['background', 'backgroundType', 'backgroundLayers'],
+  'background-image': ['backgroundImage', 'backgroundLayers'],
   'background-size': ['backgroundSize'],
   'background-position': ['backgroundPosition'],
   'background-repeat': ['backgroundRepeat'],
@@ -69,14 +69,16 @@ const PROPERTY_TO_PROP = {
   height: ['height', 'minHeight', 'inputHeight'],
   'min-height': ['minHeight', 'buttonMinHeight', 'tabMinHeight'],
   'border-radius': ['borderRadius', 'rootBorderRadius', 'inputBorderRadius'],
-  'border-width': ['borderWidth', 'inputBorderWidth', 'formBorderWidth'],
-  'border-color': ['borderColor', 'inputBorderColor', 'itemBorderColor'],
-  'border-top-width': ['borderTopWidth'],
-  'border-right-width': ['borderRightWidth'],
-  'border-bottom-width': ['borderBottomWidth'],
-  'border-left-width': ['borderLeftWidth'],
-  'border-top-color': ['borderTopColor'],
-  'border-bottom-color': ['borderBottomColor'],
+  'border-width': ['borderWidth', 'inputBorderWidth', 'formBorderWidth', 'buttonBorderWidth'],
+  'border-color': ['borderColor', 'inputBorderColor', 'itemBorderColor', 'formBorderColor', 'buttonBorderColor'],
+  'border-top-width': ['borderTopWidth', 'inputBorderTopWidth', 'inputBorderWidth'],
+  'border-right-width': ['borderRightWidth', 'inputBorderRightWidth', 'inputBorderWidth'],
+  'border-bottom-width': ['borderBottomWidth', 'inputBorderBottomWidth', 'inputBorderWidth'],
+  'border-left-width': ['borderLeftWidth', 'inputBorderLeftWidth', 'inputBorderWidth'],
+  'border-top-color': ['borderTopColor', 'inputBorderTopColor', 'inputBorderColor'],
+  'border-right-color': ['borderRightColor', 'inputBorderRightColor', 'inputBorderColor'],
+  'border-bottom-color': ['borderBottomColor', 'inputBorderBottomColor', 'inputBorderColor'],
+  'border-left-color': ['borderLeftColor', 'inputBorderLeftColor', 'inputBorderColor'],
   'box-shadow': ['boxShadow'],
   'backdrop-filter': ['backdropBlur'],
   overflow: ['overflow', 'rootOverflow'],
@@ -85,6 +87,12 @@ const PROPERTY_TO_PROP = {
   'aspect-ratio': ['aspectRatio'],
   'list-style-type': ['listStyleType'],
   'list-style-position': ['listStylePosition'],
+  transition: ['transitionDuration', 'transitionProperty', 'transitionTimingFunction', 'hoverTransitionDuration'],
+  'transition-duration': ['transitionDuration', 'hoverTransitionDuration'],
+  'transition-property': ['transitionProperty'],
+  'transition-timing-function': ['transitionTimingFunction'],
+  'mix-blend-mode': ['mixBlendMode', 'overlayBlendMode'],
+  filter: ['mediaFilter', 'imageFilter', 'filterBrightness', 'filterContrast', 'filterSaturate', 'filterGrayscale', 'filterBlur'],
 };
 
 /** Deklaracje bez wpływu na odtworzenie wyglądu. */
@@ -241,9 +249,32 @@ function contractProps(contract) {
   return set;
 }
 
+const STATE_PROPERTY_TO_PROP = {
+  hover: {
+    'background-color': ['hoverBackgroundColor', 'hoverBackground'],
+    background: ['hoverBackgroundColor', 'hoverBackground'],
+    color: ['hoverColor', 'hoverTextColor', 'hoverLinkColor'],
+    'border-color': ['hoverBorderColor'],
+    'box-shadow': ['hoverBoxShadow'],
+    opacity: ['hoverOpacity'],
+  },
+  active: {
+    'background-color': ['activeBackgroundColor', 'activeBackground'],
+    background: ['activeBackgroundColor', 'activeBackground'],
+    color: ['activeColor', 'activeTextColor'],
+    'border-color': ['activeBorderColor'],
+  },
+  focus: {
+    'border-color': ['focusBorderColor', 'inputFocusColor'],
+    'outline-color': ['focusRingColor', 'inputFocusColor'],
+    'box-shadow': ['focusRingColor', 'inputFocusColor'],
+  },
+};
+
 function classify(rule, declaration, available, blocked) {
   const { property, value } = declaration;
-  const isState = /:(hover|focus|active|focus-visible|checked)/.test(rule.selector);
+  const stateMatch = /:(hover|focus-visible|focus|active|checked)\b/.exec(rule.selector);
+  const isState = Boolean(stateMatch);
   const isPseudoElement = /::(before|after|placeholder|marker|selection)/.test(rule.selector);
   const isVariable = property.startsWith('--');
 
@@ -252,6 +283,7 @@ function classify(rule, declaration, available, blocked) {
   }
 
   if (isState) {
+    const stateName = stateMatch[1] === 'focus-visible' ? 'focus' : stateMatch[1];
     const lift = property === 'transform' && /:hover\b/u.test(rule.selector)
       ? /^translateY\(\s*(-(?:\d+(?:\.\d+)?|\.\d+))px\s*\)$/iu.exec(value)
       : null;
@@ -266,9 +298,28 @@ function classify(rule, declaration, available, blocked) {
         };
       }
     }
+    const scale = property === 'transform' && /:hover\b/u.test(rule.selector)
+      ? /^scale\(\s*(\d+(?:\.\d+)?)\s*\)$/iu.exec(value)
+      : null;
+    if (scale && available.has('hoverScale') && !blocked.has('hoverScale')) {
+      return {
+        bucket: 'contract',
+        props: ['hoverScale'],
+        reason: 'hover scale ma typed prop w żywym kontrakcie',
+      };
+    }
+    const stateCandidates = STATE_PROPERTY_TO_PROP[stateName]?.[property] || [];
+    const usableStateProps = stateCandidates.filter((prop) => available.has(prop) && !blocked.has(prop));
+    if (usableStateProps.length > 0) {
+      return {
+        bucket: 'contract',
+        props: usableStateProps,
+        reason: `stan :${stateName} ma natywny prop w żywym kontrakcie`,
+      };
+    }
     return {
       bucket: 'residual',
-      reason: 'stan wskazania/fokusu — kontrakt blokuje propsy hover/active',
+      reason: 'stan wskazania/fokusu — brak odpowiadającego propa w żywym kontrakcie',
       target: 'child-theme',
     };
   }
@@ -311,11 +362,26 @@ function classify(rule, declaration, available, blocked) {
     }
   }
 
+  if (property === 'font-variation-settings' && /^\s*['"]wght['"]\s+\d+(?:\.\d+)?\s*$/i.test(value)) {
+    const usable = ['fontWeight'].filter((prop) => available.has(prop) && !blocked.has(prop));
+    if (usable.length > 0) {
+      return { bucket: 'contract', props: usable };
+    }
+  }
+
+  const mappedCandidates = PROPERTY_TO_PROP[property];
+  if (mappedCandidates && KNOWN_RESIDUAL[property]) {
+    const usableNative = mappedCandidates.filter((prop) => available.has(prop) && !blocked.has(prop));
+    if (usableNative.length > 0) {
+      return { bucket: 'contract', props: usableNative };
+    }
+  }
+
   if (KNOWN_RESIDUAL[property]) {
     return { bucket: 'residual', reason: KNOWN_RESIDUAL[property], target: 'child-theme' };
   }
 
-  const candidates = PROPERTY_TO_PROP[property];
+  const candidates = mappedCandidates;
   if (!candidates) {
     return {
       bucket: 'residual',
@@ -358,10 +424,16 @@ function classify(rule, declaration, available, blocked) {
       props: usable,
     };
   }
-  if (/^background$/.test(property) && (value.match(/gradient\(/g) || []).length > 1) {
+  if (/^background(?:-image)?$/.test(property) && (value.match(/gradient\(/g) || []).length > 1) {
+    if (available.has('backgroundLayers') && !blocked.has('backgroundLayers')) {
+      return {
+        bucket: 'contract',
+        props: ['backgroundLayers'],
+      };
+    }
     return {
       bucket: 'residual',
-      reason: 'więcej niż dwie warstwy tła — kontrakt składa gradient + jeden akcent radialny',
+      reason: 'więcej niż dwie warstwy tła — brak backgroundLayers w żywym kontrakcie',
       target: 'child-theme',
       props: usable,
     };

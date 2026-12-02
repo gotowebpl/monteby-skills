@@ -522,13 +522,15 @@ function renderNode(nodeMap, nodeId) {
     return renderSection(nodeMap, nodeId, props);
   }
   if (type === 'Container') {
-    const tag = safeContainerTag(props.tag);
-    const href = tag === 'a' ? safeUrlValue(props.href, BUTTON_URL_SCHEMES) || '#' : '';
+    const explicitLink = safeUrlValue(props.linkUrl, BUTTON_URL_SCHEMES);
+    const tag = explicitLink ? 'a' : safeContainerTag(props.tag);
+    const href = tag === 'a' ? (explicitLink || safeUrlValue(props.href, BUTTON_URL_SCHEMES) || '#') : '';
+    const targetAttr = tag === 'a' && props.linkTarget === '_blank' ? ' target="_blank" rel="noopener noreferrer"' : '';
     return renderElement(
       tag,
       props,
       renderChildren(nodeMap, nodeId),
-      `${href ? ` href="${escapeAttr(href)}"` : ''}${diagnosticAttrs}`,
+      `${href ? ` href="${escapeAttr(href)}"` : ''}${targetAttr}${diagnosticAttrs}`,
       true,
     );
   }
@@ -578,8 +580,11 @@ function renderNode(nodeMap, nodeId) {
   if (type === 'FormBlock') {
     return renderFormBlock(props, diagnosticAttrs);
   }
-  if (type === 'TabsBlock') {
-    return renderTabsBlock(nodeId, props, diagnosticAttrs);
+  if (type === 'TabsBlock' || type === 'Tabs') {
+    return renderTabsBlock(nodeId, props, diagnosticAttrs, nodeMap);
+  }
+  if (type === 'Accordion' || type === 'AccordionBlock' || type === 'ToggleBlock') {
+    return renderAccordion(nodeMap, nodeId, props, diagnosticAttrs);
   }
   if (type === 'AuthorBox') {
     return renderAuthorBox(nodeId, props, diagnosticAttrs);
@@ -623,7 +628,13 @@ function renderSection(nodeMap, nodeId, props) {
     styleDeclaration('--monteby-section-inner-padding-x-tablet', innerPaddingTablet),
     styleDeclaration('--monteby-section-inner-padding-x-mobile', innerPaddingMobile),
   ].filter(Boolean);
-  const children = `<div class="monteby-preview-section__inner" style="${innerStyles.join(';')}">${renderChildren(nodeMap, nodeId)}</div>`;
+  const linkHref = safeUrlValue(props.linkUrl, BUTTON_URL_SCHEMES) || safeUrlValue(props.href, BUTTON_URL_SCHEMES);
+  const linkTargetAttr = props.linkTarget === '_blank' ? ' target="_blank" rel="noopener noreferrer"' : '';
+  const innerContent = renderChildren(nodeMap, nodeId);
+  const innerBody = linkHref
+    ? `<a class="monteby-preview-section__link" href="${escapeAttr(linkHref)}"${linkTargetAttr} style="display:block;color:inherit;text-decoration:none">${innerContent}</a>`
+    : innerContent;
+  const children = `<div class="monteby-preview-section__inner" style="${innerStyles.join(';')}">${innerBody}</div>`;
 
   return renderElement(
     tag,
@@ -1326,8 +1337,36 @@ function renderNavbar(props, diagnosticAttrs = '') {
   return `<nav class="monteby-preview-navbar${responsiveClass}" style="${escapeAttr(rootStyles)}"${diagnosticAttrs}><div class="monteby-preview-navbar__inner" style="${escapeAttr(innerStyles)}"><div style="${escapeAttr(brandStyles)}">${logoMark}${logo}</div><div class="monteby-preview-navbar__desktop" style="display:flex;align-items:center;gap:16px;margin-left:auto">${menu}${cta}</div><button type="button" class="monteby-preview-navbar__toggle" aria-expanded="false" aria-label="${escapeAttr(buttonLabel)}" style="${escapeAttr(buttonStyles)}"><span class="material-symbols-rounded" aria-hidden="true">${escapeHtml(icon)}</span></button><div class="monteby-preview-navbar__drawer" aria-hidden="true" hidden>${menu}${cta}</div></div></nav>`;
 }
 
+function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
+  const items = Array.isArray(props.items) ? props.items : [];
+  const gap = cssValue(props.itemGap || props.gap) || '12px';
+  const openFirst = props.openFirst !== false;
+  let bodyHtml = '';
+  if (items.length > 0) {
+    bodyHtml = items.map((item, index) => {
+      const title = escapeHtml(safeTextValue(item?.title || item?.question || item?.label, `Item ${index + 1}`));
+      const content = escapeHtml(safeTextValue(item?.content || item?.answer || item?.text, ''));
+      const openAttr = (item?.defaultOpen === true || (openFirst && index === 0)) ? ' open' : '';
+      return `<details class="gotoweb-accordion__item"${openAttr} style="border:1px solid ${escapeAttr(cssColorValue(props.itemBorderColor) || '#e5e7eb')};border-radius:${escapeAttr(cssValue(props.itemBorderRadius) || '8px')};padding:12px 16px"><summary class="gotoweb-accordion__trigger" style="cursor:pointer;font-weight:600">${title}</summary><div class="gotoweb-accordion__panel" style="margin-top:8px">${content}</div></details>`;
+    }).join('');
+  } else {
+    bodyHtml = renderChildren(nodeMap, nodeId);
+  }
+  return renderElement(
+    'div',
+    { ...props, layoutDisplay: 'flex', flexDirection: 'column', gap },
+    bodyHtml,
+    ` class="gotoweb-accordion"${diagnosticAttrs}`,
+    true,
+  );
+}
+
 function renderFormBlock(props, diagnosticAttrs = '') {
   const columns = Number(props.formColumns) === 2 ? 2 : 1;
+  const steps = Array.isArray(props.steps) ? props.steps.filter((step) => step && typeof step === 'object') : [];
+  const stepsHtml = steps.length > 0
+    ? `<ol class="monteby-preview-form__steps" style="display:flex;flex-wrap:wrap;gap:12px;list-style:none;margin:0;padding:0;grid-column:${columns === 2 ? 'span 2' : 'auto'}">${steps.map((step, index) => `<li class="monteby-preview-form__step${index === 0 ? ' is-active' : ''}" data-step-index="${index}" style="font-size:13px;font-weight:${index === 0 ? '700' : '500'}">${escapeHtml(safeTextValue(step.title || step.label, `Step ${index + 1}`))}</li>`).join('')}</ol>`
+    : '';
   const rootStyles = [
     'display:grid',
     styleDeclaration('grid-template-columns', columns === 2 ? 'repeat(2,minmax(0,1fr))' : ''),
@@ -1365,7 +1404,7 @@ function renderFormBlock(props, diagnosticAttrs = '') {
     styleDeclaration('background-color', cssColorValue(props.buttonBackgroundColor) || '#2563eb'), styleDeclaration('color', cssColorValue(props.buttonTextColor) || '#ffffff'),
     styleDeclaration('font-family', cssFontFamilyValue(props.buttonFontFamily) || 'inherit'), styleDeclaration('line-height', safeButtonLineHeight), styleDeclaration('font-size', cssValue(props.buttonFontSize) || '16px'), styleDeclaration('font-weight', formFontWeight(props.buttonFontWeight) || '600'),
   ].filter(Boolean).join(';');
-  return `<form class="monteby-preview-form${columns === 2 ? ' monteby-preview-form--two-columns' : ''}"${safeIdentifier(props.formId) ? ` id="${escapeAttr(safeIdentifier(props.formId))}"` : ''} style="${escapeAttr(rootStyles)}"${diagnosticAttrs}>${fieldsHtml}<button type="button" style="${escapeAttr(submitStyles)}">${icon ? `<span class="material-symbols-rounded" aria-hidden="true" style="font-size:1.1em;line-height:1">${escapeHtml(icon)}</span>` : ''}${escapeHtml(safeTextValue(props.submitLabel, 'Send'))}</button></form>`;
+  return `<form class="monteby-preview-form${columns === 2 ? ' monteby-preview-form--two-columns' : ''}"${safeIdentifier(props.formId) ? ` id="${escapeAttr(safeIdentifier(props.formId))}"` : ''}${steps.length > 0 ? ` data-steps="${steps.length}"` : ''} style="${escapeAttr(rootStyles)}"${diagnosticAttrs}>${stepsHtml}${fieldsHtml}<button type="button" style="${escapeAttr(submitStyles)}">${icon ? `<span class="material-symbols-rounded" aria-hidden="true" style="font-size:1.1em;line-height:1">${escapeHtml(icon)}</span>` : ''}${escapeHtml(safeTextValue(props.submitLabel, 'Send'))}</button></form>`;
 }
 
 function renderFormField(rawField, props, columns, index) {
@@ -1671,8 +1710,64 @@ function styleDeclaration(name, value) {
   return value ? `${name}:${value}` : '';
 }
 
+function backgroundLayerV2Entry(layer) {
+  if (!layer || typeof layer !== 'object') return null;
+  const kind = String(layer.type || layer.kind || '').toLowerCase();
+  if (kind === 'image') {
+    const img = backgroundUrlValue(layer.image || layer.src || layer.url);
+    if (!img) return null;
+    return {
+      image: img,
+      size: cssValue(layer.size) || 'cover',
+      position: cssValue(layer.position) || 'center',
+      repeat: cssValue(layer.repeat) || 'no-repeat',
+    };
+  }
+  if (kind === 'solid' || kind === 'color') {
+    const c = cssColorValue(layer.color);
+    if (!c) return null;
+    return { image: `linear-gradient(${c},${c})`, size: 'auto', position: 'center', repeat: 'no-repeat' };
+  }
+  if (kind === 'linear' || kind === 'linear-gradient' || kind === 'gradient' || kind === 'radial' || kind === 'radial-gradient') {
+    const rawStops = Array.isArray(layer.stops)
+      ? layer.stops.map((stop) => {
+        if (typeof stop === 'string') return cssColorValue(stop);
+        const c = cssColorValue(stop?.color);
+        if (!c) return '';
+        const pos = typeof stop?.position === 'number' ? `${stop.position}%` : cssValue(stop?.position);
+        return pos ? `${c} ${pos}` : c;
+      }).filter(Boolean)
+      : [cssColorValue(layer.color1 || layer.from), cssColorValue(layer.color2 || layer.to)].filter(Boolean);
+    if (rawStops.length < 2) return null;
+    if (kind === 'radial' || kind === 'radial-gradient') {
+      const shape = ['circle', 'ellipse'].includes(layer.shape) ? layer.shape : 'ellipse';
+      const pos = cssValue(layer.position) || 'center';
+      return {
+        image: `radial-gradient(${shape} at ${pos}, ${rawStops.join(', ')})`,
+        size: cssValue(layer.size) || 'auto',
+        position: 'center',
+        repeat: 'no-repeat',
+      };
+    }
+    const angle = Number.isFinite(Number(layer.angle)) ? `${Number(layer.angle)}deg` : '180deg';
+    return {
+      image: `linear-gradient(${angle}, ${rawStops.join(', ')})`,
+      size: cssValue(layer.size) || 'auto',
+      position: cssValue(layer.position) || 'center',
+      repeat: 'no-repeat',
+    };
+  }
+  return null;
+}
+
 function backgroundLayerStyles(props) {
   const layers = [];
+  if (Array.isArray(props.backgroundLayers) && props.backgroundLayers.length > 0) {
+    for (const rawLayer of props.backgroundLayers) {
+      const parsed = backgroundLayerV2Entry(rawLayer);
+      if (parsed) layers.push(parsed);
+    }
+  }
   const overlay = backgroundOverlayValue(props.backgroundOverlay);
   const image = backgroundUrlValue(props.backgroundImage);
 

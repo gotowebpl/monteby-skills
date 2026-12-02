@@ -120,6 +120,9 @@ export class Kit {
   }
 
   #normalize(component, prop, value, componentProps) {
+    if (value === '' && /^(?:min)?[Hh]eight(?:Tablet|Mobile)?$/.test(prop)) {
+      return '';
+    }
     const control = this.controls.get(`${component}.${prop}`);
     if (!control) return value;
     return this.#normalizeControlValue(
@@ -187,7 +190,7 @@ export class Kit {
       throw new Error('ListBlock.items przyjmuje teksty — obiekt wywraca kanwę edytora (React #31)');
     }
     for (const [prop, raw] of Object.entries(resolvedProps)) {
-      if (raw === undefined || raw === null || (raw === '' && !/^(?:alt|.*Alt)$/.test(prop))) continue;
+      if (raw === undefined || raw === null || (raw === '' && !/^(?:alt|.*Alt|(?:min)?[Hh]eight(?:Tablet|Mobile)?)$/.test(prop))) continue;
       if (
         typeof raw === 'string'
         && /^var\s*\(/iu.test(raw.trim())
