@@ -1,7 +1,7 @@
 # Monteby Skills
 
-Package version: `0.6.3`.
-The published `v0.6.2` tag remains unchanged. Site Authoring 0.6.3 requires Monteby Builder 1.4.0
+Package version: `0.6.4`.
+The published `v0.6.3` tag remains unchanged. Site Authoring 0.6.4 requires Monteby Builder 1.4.0
 or newer for canonical writes and uses named feature gates from the live
 contract. Its complete 1.6 capability path requires Builder 1.6.0 or an
 explicitly admitted candidate from `1.6.0-rc.2`; the candidate's actual version
@@ -26,6 +26,12 @@ request-scoped render filters, server-side composition planning and
 instantiation, revision restore, bulk page creation, global styles PATCH,
 design profiles, contract projections, per-component reads and WordPress
 Abilities — each with a named fallback so older sites keep the 1.5 routes.
+
+The 0.6.4 patch synchronizes the 1.6.0 live contract controls, WP Abilities
+parity, host-rendered dynamic widget placeholders in static preview
+(`QueryLoop`, `FilterBar`, `SearchControl`, `SortControl`, `ActiveFilters`,
+`WPBridge`, `WooCommerceProduct*`), WooCommerce authoring rules, and CLI script
+security hardening (CSS/URL sanitization and environment filtering).
 
 The 0.6.3 patch discovers native global-header settings for sticky,
 show-on-scroll-up and shrink behavior, preserving the active header and its
