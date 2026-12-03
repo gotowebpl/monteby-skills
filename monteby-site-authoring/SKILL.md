@@ -177,6 +177,7 @@ pagination, or an editable empty state, read
 `authoring.relationshipRules.queryControls`, component schemas, and
 `hostChoices.queryLoop`; never infer a `queryId`, post type, taxonomy, term,
 template, custom-field key, public sort parameter, or indexable filter set.
+For WooCommerce sites: editing a `product` CPT directly (`PUT /monteby/v1/pages/{productId}/layout`) replaces only the product Description tab (`the_content`), never the single-product template; single-product templates use `gotoweb_template` with `templateType: "single-product"` (`/monteby/v1/templates`, `monteby/list-templates`, `monteby/create-template`, `monteby/save-template-conditions`) and `WooCommerceProduct*` widgets (`templateTypes: ['single-product']`); product grids and Shop/Category archives (`templateType: "archive"`, `archive:product` / `taxonomy:product_cat`) use `QueryLoop` (`postType: "product"` or `source: "inherit"`) + a `loop-item` card template with product dynamic fields (`title`, `image`, `price_html`, `rating`, `add_to_cart_url`); Cart, Checkout, and My Account pages customized in Builder use `WPBridge` (`[woocommerce_cart]`, `[woocommerce_checkout]`, `[woocommerce_my_account]`).
 
 When the task authors or changes page SEO, its page role, FAQ schema, or an
 Article/Service relationship, read `references/page-role-and-schema.md`. The
@@ -441,9 +442,7 @@ only when their primary reference explicitly calls for it.
   background video, media filters, rhythm presets, `layerPull`, FormBlock v2,
   `"five"` grid, Wave 8A/8B `attachmentId`/`sizesPreset`/`posterAttachmentId`/
   `SiteBranding` logos, Wave 8D `iconRole`/`iconLabel`/`altRole`).
-- `references/legacy-components-policy.md` — `legacyComponents` names validate
-  without a schema; preserve them when editing existing pages, never author
-  them in new trees.
+- `references/legacy-components-policy.md` — `/validate`, `PUT /layout`, and `/operations` reject new or modified `legacyComponents` with `legacy_component_not_authorable`; `/preview` tolerates stored legacy nodes.
 - `references/design-handoff.md` — seam with the local design skills: image
   references, locally generated HTML as owned input, and the `handoff.json`
   artifact (tokens, section list, breakpoints, asset manifest) produced and

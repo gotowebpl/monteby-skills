@@ -1662,3 +1662,76 @@ test('preview renderer rejects payloads without a node map', () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Could not find a Monteby node map/);
 });
+
+test('preview renderer emits host-rendered-component diagnostics and semantic placeholders for dynamic host widgets', () => {
+  const layout = {
+    ROOT: { type: { resolvedName: 'Root' }, nodes: ['section-1'] },
+    'section-1': {
+      type: { resolvedName: 'Section' },
+      props: {},
+      nodes: ['query-1', 'filter-1', 'search-1', 'sort-1', 'active-1', 'bridge-1', 'woo-price-1'],
+    },
+    'query-1': {
+      type: { resolvedName: 'QueryLoop' },
+      props: { queryId: 'shop-grid', postType: 'product' },
+      nodes: [],
+    },
+    'filter-1': {
+      type: { resolvedName: 'FilterBar' },
+      props: { queryId: 'shop-grid', postType: 'product' },
+      nodes: [],
+    },
+    'search-1': {
+      type: { resolvedName: 'SearchControl' },
+      props: { queryId: 'shop-grid' },
+      nodes: [],
+    },
+    'sort-1': {
+      type: { resolvedName: 'SortControl' },
+      props: { queryId: 'shop-grid' },
+      nodes: [],
+    },
+    'active-1': {
+      type: { resolvedName: 'ActiveFilters' },
+      props: { queryId: 'shop-grid' },
+      nodes: [],
+    },
+    'bridge-1': {
+      type: { resolvedName: 'WPBridge' },
+      props: { shortcode: '[woocommerce_cart]' },
+      nodes: [],
+    },
+    'woo-price-1': {
+      type: { resolvedName: 'WooCommerceProductPrice' },
+      props: {},
+      nodes: [],
+    },
+  };
+
+  const rendered = renderDocument(layout, 'Host Widgets');
+
+  assert.deepEqual(rendered.diagnostics, [
+    'host-rendered-component:ActiveFilters',
+    'host-rendered-component:FilterBar',
+    'host-rendered-component:QueryLoop',
+    'host-rendered-component:SearchControl',
+    'host-rendered-component:SortControl',
+    'host-rendered-component:WPBridge',
+    'host-rendered-component:WooCommerceProductPrice',
+  ]);
+  for (const [nodeId, widget] of [
+    ['query-1', 'QueryLoop'],
+    ['filter-1', 'FilterBar'],
+    ['search-1', 'SearchControl'],
+    ['sort-1', 'SortControl'],
+    ['active-1', 'ActiveFilters'],
+    ['bridge-1', 'WPBridge'],
+    ['woo-price-1', 'WooCommerceProductPrice'],
+  ]) {
+    assert.match(
+      rendered.fragment,
+      new RegExp(`<div data-monteby-host-widget="${widget}" data-monteby-node-id="${nodeId}"[^>]*>Host-rendered widget: ${widget}`),
+    );
+  }
+  assert.match(rendered.fragment, /\[woocommerce_cart\]/);
+});

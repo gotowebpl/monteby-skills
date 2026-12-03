@@ -119,3 +119,26 @@ Po kanonicznym zapisie sprawdź stronę WordPress/PHP z JavaScriptem i bez niego
 
 Podgląd statyczny nie potwierdza zapytania WordPress, odpowiedzi AJAX ani SEO.
 Taki wynik pozostaje `diagnostic_passed` do czasu weryfikacji zapisanej strony.
+
+## 9. WooCommerce: produkty, archiwa sklepu i strony koszyka
+
+Na stronach z WooCommerce przestrzegaj dokładnego podziału odpowiedzialności:
+
+- **Opis pojedynczego produktu (`product` CPT)**: bezpośrednia edycja produktu
+  przez `PUT /monteby/v1/pages/{productId}/layout` podmienia **wyłącznie
+  zakładkę opisu produktu (`the_content`)**, a nie cały szablon strony produktu.
+- **Szablon pojedynczego produktu**: użyj `gotoweb_template` z
+  `templateType: "single-product"` (zarządzanego przez `/monteby/v1/templates`
+  oraz Abilities `monteby/list-templates`, `monteby/create-template`,
+  `monteby/save-template-conditions`) i widgetów `WooCommerceProduct*`
+  (`templateTypes: ['single-product']`).
+- **Siatki produktów i archiwa Sklepu/Kategorii**: dla szablonów
+  `templateType: "archive"` z warunkami `archive:product` /
+  `taxonomy:product_cat` (oraz sekcji listujących produkty) użyj `QueryLoop`
+  (`postType: "product"` albo `source: "inherit"`) w parze z szablonem karty
+  `loop-item` wykorzystującym dynamiczne pola produktu (`title`, `image`,
+  `price_html`, `rating`, `add_to_cart_url`).
+- **Koszyk, Zamówienie i Moje konto**: strony Cart, Checkout i My Account
+  dostosowywane w Builderze osadzaj przez `WPBridge` z odpowiednim shortcodem
+  WooCommerce (`[woocommerce_cart]`, `[woocommerce_checkout]`,
+  `[woocommerce_my_account]`).

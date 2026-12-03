@@ -398,7 +398,7 @@ function renderDocument(nodeMap, title, contract = null) {
     }
   }
 
-  const fragment = renderChildren(renderNodeMap, 'ROOT');
+  const fragment = renderChildren(renderNodeMap, 'ROOT', diagnostics);
   return {
     fragment,
     diagnostics: Array.from(diagnostics).sort(),
@@ -504,13 +504,45 @@ function googleFontToken(value, publishedCatalog = null) {
   return SUPPORTED_GOOGLE_FONT_BY_NAME.get(primary) || '';
 }
 
-function renderChildren(nodeMap, parentId) {
-  const parent = nodeMap[parentId];
-  const childIds = Array.isArray(parent?.nodes) ? parent.nodes : [];
-  return childIds.map((childId) => renderNode(nodeMap, childId)).join('');
+const HOST_RENDERED_COMPONENTS = new Set([
+  'QueryLoop',
+  'FilterBar',
+  'SearchControl',
+  'SortControl',
+  'ActiveFilters',
+  'WPBridge',
+]);
+
+function isHostRenderedComponent(type) {
+  return HOST_RENDERED_COMPONENTS.has(type) || (typeof type === 'string' && type.startsWith('WooCommerceProduct'));
 }
 
-function renderNode(nodeMap, nodeId) {
+function renderHostRenderedPlaceholder(type, props, diagnosticAttrs = '') {
+  const details = [];
+  if (typeof props.queryId === 'string' && props.queryId.trim()) details.push(`queryId=${props.queryId.trim()}`);
+  if (typeof props.postType === 'string' && props.postType.trim()) details.push(`postType=${props.postType.trim()}`);
+  if (typeof props.shortcode === 'string' && props.shortcode.trim()) details.push(`shortcode=${props.shortcode.trim()}`);
+  const summary = details.length > 0 ? `${type} (${details.join(', ')})` : type;
+  const style = [
+    'display:block',
+    'padding:16px',
+    'border:1px dashed #94a3b8',
+    'border-radius:8px',
+    'background:#f8fafc',
+    'color:#334155',
+    'font-size:13px',
+    'line-height:1.4',
+  ].join(';');
+  return `<div data-monteby-host-widget="${escapeAttr(type)}"${diagnosticAttrs} class="monteby-preview-host-widget" style="${style}">Host-rendered widget: ${escapeHtml(summary)} (requires WordPress/PHP preview)</div>`;
+}
+
+function renderChildren(nodeMap, parentId, diagnostics = null) {
+  const parent = nodeMap[parentId];
+  const childIds = Array.isArray(parent?.nodes) ? parent.nodes : [];
+  return childIds.map((childId) => renderNode(nodeMap, childId, diagnostics)).join('');
+}
+
+function renderNode(nodeMap, nodeId, diagnostics = null) {
   const node = nodeMap[nodeId];
   if (!node || typeof node !== 'object') {
     return '';
@@ -519,8 +551,12 @@ function renderNode(nodeMap, nodeId) {
   const type = nodeType(node);
   const props = node.props && typeof node.props === 'object' ? node.props : {};
   const diagnosticAttrs = ` data-monteby-node-id="${escapeAttr(nodeId)}"`;
+  if (isHostRenderedComponent(type)) {
+    if (diagnostics) diagnostics.add(`host-rendered-component:${type}`);
+    return renderHostRenderedPlaceholder(type, props, diagnosticAttrs);
+  }
   if (type === 'Section') {
-    return renderSection(nodeMap, nodeId, props);
+    return renderSection(nodeMap, nodeId, props, diagnostics);
   }
   if (type === 'Container') {
     const tag = safeContainerTag(props.tag);
@@ -538,7 +574,7 @@ function renderNode(nodeMap, nodeId) {
     return renderElement(
       tag,
       props,
-      renderChildren(nodeMap, nodeId),
+      renderChildren(nodeMap, nodeId, diagnostics),
       `${href ? ` href="${escapeAttr(href)}"` : ''}${targetAttr}${relAttr}${diagnosticAttrs}`,
       true,
     );
@@ -593,10 +629,10 @@ function renderNode(nodeMap, nodeId) {
     return renderTabsBlock(nodeId, props, diagnosticAttrs, nodeMap);
   }
   if (type === 'Accordion' || type === 'AccordionBlock' || type === 'ToggleBlock') {
-    return renderAccordion(nodeMap, nodeId, props, diagnosticAttrs);
+    return renderAccordion(nodeMap, nodeId, props, diagnosticAttrs, diagnostics);
   }
   if (type === 'AccordionItem') {
-    return renderChildren(nodeMap, nodeId);
+    return renderChildren(nodeMap, nodeId, diagnostics);
   }
   if (type === 'AuthorBox') {
     return renderAuthorBox(nodeId, props, diagnosticAttrs);
@@ -611,14 +647,14 @@ function renderNode(nodeMap, nodeId) {
     return renderSources(nodeId, props, diagnosticAttrs);
   }
 
-  return renderElement('div', props, renderChildren(nodeMap, nodeId));
+  return renderElement('div', props, renderChildren(nodeMap, nodeId, diagnostics));
 }
 
 function nodeType(node) {
   return node?.type?.resolvedName || node?.type || '';
 }
 
-function renderSection(nodeMap, nodeId, props) {
+function renderSection(nodeMap, nodeId, props, diagnostics = null) {
   const tag = safeSectionTag(props.tag);
   const outerProps = { ...props };
   delete outerProps.innerMaxWidth;
@@ -642,7 +678,7 @@ function renderSection(nodeMap, nodeId, props) {
   ].filter(Boolean);
   const linkHref = safeUrlValue(props.linkUrl, BUTTON_URL_SCHEMES) || safeUrlValue(props.href, BUTTON_URL_SCHEMES);
   const linkTargetAttr = props.linkTarget === '_blank' ? ' target="_blank" rel="noopener noreferrer"' : '';
-  const innerContent = renderChildren(nodeMap, nodeId);
+  const innerContent = renderChildren(nodeMap, nodeId, diagnostics);
   const innerBody = linkHref
     ? `<a class="monteby-preview-section__link" href="${escapeAttr(linkHref)}"${linkTargetAttr} style="display:block;color:inherit;text-decoration:none">${innerContent}</a>`
     : innerContent;
@@ -1349,7 +1385,7 @@ function renderNavbar(props, diagnosticAttrs = '') {
   return `<nav class="monteby-preview-navbar${responsiveClass}" style="${escapeAttr(rootStyles)}"${diagnosticAttrs}><div class="monteby-preview-navbar__inner" style="${escapeAttr(innerStyles)}"><div style="${escapeAttr(brandStyles)}">${logoMark}${logo}</div><div class="monteby-preview-navbar__desktop" style="display:flex;align-items:center;gap:16px;margin-left:auto">${menu}${cta}</div><button type="button" class="monteby-preview-navbar__toggle" aria-expanded="false" aria-label="${escapeAttr(buttonLabel)}" style="${escapeAttr(buttonStyles)}"><span class="material-symbols-rounded" aria-hidden="true">${escapeHtml(icon)}</span></button><div class="monteby-preview-navbar__drawer" aria-hidden="true" hidden>${menu}${cta}</div></div></nav>`;
 }
 
-function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
+function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '', diagnostics = null) {
   const items = Array.isArray(props.items) ? props.items : [];
   const gap = cssValue(props.itemGap || props.gap) || '12px';
   const openFirst = props.openFirst !== false;
@@ -1376,13 +1412,13 @@ function renderAccordion(nodeMap, nodeId, props, diagnosticAttrs = '') {
           : (counterMode === 'zero-padded' ? `${String(index + 1).padStart(2, '0')}. ` : '');
         const rawTitle = `${counterLabel}${safeTextValue(itemProps.labelPrefix, '')}${safeTextValue(itemProps.title || itemProps.question || itemProps.label, `Item ${index + 1}`)}${safeTextValue(itemProps.labelSuffix, '')}`;
         const panelHtml = itemProps.contentMode === 'nodes'
-          ? renderChildren(nodeMap, childId)
+          ? renderChildren(nodeMap, childId, diagnostics)
           : escapeHtml(safeTextValue(itemProps.content || itemProps.answer || itemProps.text, ''));
         const openAttr = (itemProps.defaultOpen === true || (openFirst && index === 0)) ? ' open' : '';
         return `<details class="gotoweb-accordion__item" data-monteby-node-id="${escapeAttr(childId)}"${openAttr} style="border:1px solid ${escapeAttr(cssColorValue(props.itemBorderColor) || '#e5e7eb')};border-radius:${escapeAttr(cssValue(props.itemBorderRadius) || '8px')};padding:12px 16px"><summary class="gotoweb-accordion__trigger" style="cursor:pointer;font-weight:600">${escapeHtml(rawTitle)}</summary><div class="gotoweb-accordion__panel" style="margin-top:8px">${panelHtml}</div></details>`;
       }).join('');
     } else {
-      bodyHtml = renderChildren(nodeMap, nodeId);
+      bodyHtml = renderChildren(nodeMap, nodeId, diagnostics);
     }
   }
   return renderElement(

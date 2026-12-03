@@ -651,3 +651,33 @@ test('client-site handoff guidance keeps Codex and Claude instructions equivalen
   assert.match(handoff, /`CLAUDE\.md` resolves to the same contract as `AGENTS\.md`/);
   assert.doesNotMatch(handoff, /Społem|spolem|8194|8195|strona-projektowa/i);
 });
+
+test('legacy-components policy and WooCommerce authoring guidance match Builder 1.6.0', () => {
+  const skill = read(skillPath);
+  const legacyPolicy = read(path.join(references, 'legacy-components-policy.md'));
+  const queryLoop = read(path.join(references, 'query-loop-authoring.md'));
+
+  assert.doesNotMatch(legacyPolicy, /gotoweb contract/i);
+  assert.match(legacyPolicy, /Monteby contract/);
+  assert.doesNotMatch(legacyPolicy, /WooCommerce shells,\s+and `WPBridge`/);
+  assert.match(legacyPolicy, /`WPBridge` is an active, schema-backed component/);
+  assert.match(legacyPolicy, /\/monteby\/v1\/validate/);
+  assert.match(legacyPolicy, /PUT \/monteby\/v1\/pages\/\{id\}\/layout/);
+  assert.match(legacyPolicy, /\/operations/);
+  assert.match(legacyPolicy, /legacy_component_not_authorable/);
+  assert.match(legacyPolicy, /\/monteby\/v1\/preview[\s\S]*tolerates stored legacy nodes/);
+
+  for (const doc of [skill, queryLoop]) {
+    assert.match(doc, /PUT \/monteby\/v1\/pages\/\{productId\}\/layout/);
+    assert.match(doc, /the_content/);
+    assert.match(doc, /templateType:\s*"single-product"/);
+    assert.match(doc, /WooCommerceProduct\*/);
+    assert.match(doc, /archive:product/);
+    assert.match(doc, /taxonomy:product_cat/);
+    assert.match(doc, /price_html/);
+    assert.match(doc, /add_to_cart_url/);
+    assert.match(doc, /\[woocommerce_cart\]/);
+    assert.match(doc, /\[woocommerce_checkout\]/);
+    assert.match(doc, /\[woocommerce_my_account\]/);
+  }
+});
